@@ -1,0 +1,28 @@
+# CODEOWNERS — thay @member-a / @member-b / @member-c bằng username GitHub thật.
+# Cú pháp: <pattern> <owner>...
+# Tài liệu: https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
+
+# --- Dữ liệu & đánh giá (A) ---
+/src/data_prep.py               @member-a
+/src/preprocessing.py           @member-a
+/src/evaluate.py                @member-a
+/data/                          @member-a
+
+# --- Model & phân tích lỗi (B) ---
+/src/classical_baseline.py      @member-b
+/src/train_models.py            @member-b
+/src/error_analysis.py          @member-b
+/notebooks/                     @member-b
+
+# --- Cải tiến, app, robustness, báo cáo (C) ---
+/src/improved_model.py          @member-c
+/src/robustness_ablation.py     @member-c
+/app/                           @member-c
+/report/                        @member-c
+
+# --- Tài liệu dùng chung: C review, A/B có thể comment ---
+/docs/                          @member-c
+/.github/                       @member-c
+
+# Fallback: bỏ comment nếu muốn C review mọi file còn lại.
+# *                             @member-c

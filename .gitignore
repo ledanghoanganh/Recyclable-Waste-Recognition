@@ -221,3 +221,53 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# ============================================================
+# Project-specific — Recyclable Waste Recognition
+# ============================================================
+
+# --- Dataset: không commit ảnh gốc/đã xử lý ---
+data/raw/*
+!data/raw/.gitkeep
+data/processed/*
+!data/processed/.gitkeep
+!data/processed/splits.csv
+data/real_world_test/*
+!data/real_world_test/.gitkeep
+!data/real_world_test/labels.csv
+!data/real_world_test/README.md
+
+# --- Model checkpoints / weights ---
+outputs/models/*
+!outputs/models/.gitkeep
+*.pth
+*.pt
+*.h5
+*.keras
+*.onnx
+*.ckpt
+*.safetensors
+
+# --- Experiment tracking ---
+wandb/
+mlruns/
+lightning_logs/
+runs/
+
+# --- Local DB / exports ---
+*.sqlite
+*.sqlite3
+*.db
+app/history.sqlite
+
+# --- Archive / dataset nén ---
+*.zip
+*.tar
+*.tar.gz
+*.7z
+
+# --- OS / IDE ---
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,42 @@
+# ============================================================
+# Recyclable Waste Recognition — dependencies
+# Python >= 3.10
+# Cài: pip install -r requirements.txt
+# Lưu ý: trên Colab/Kaggle, torch/torchvision thường có sẵn;
+#        chỉ cần cài phần còn lại nếu tránh xung đột CUDA.
+# ============================================================
+
+# --- Core ---
+numpy>=1.24
+pandas>=2.0
+pillow>=10.0
+pyyaml>=6.0
+tqdm>=4.66
+
+# --- Xử lý ảnh cổ điển ---
+opencv-python>=4.8
+scikit-image>=0.22
+
+# --- Machine learning cổ điển ---
+scikit-learn>=1.3
+joblib>=1.3
+
+# --- Deep learning ---
+torch>=2.2
+torchvision>=0.17
+timm>=0.9
+albumentations>=1.4
+
+# --- Giải thích mô hình ---
+grad-cam>=1.4.8
+
+# --- Trực quan hóa ---
+matplotlib>=3.7
+seaborn>=0.13
+plotly>=5.18
+
+# --- Ứng dụng web demo ---
+streamlit>=1.32
+
+# --- Tiện ích ---
+python-dotenv>=1.0
