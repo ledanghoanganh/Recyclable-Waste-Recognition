@@ -271,3 +271,4 @@ app/history.sqlite
 Thumbs.db
 .vscode/
 .idea/
+.opencode/
