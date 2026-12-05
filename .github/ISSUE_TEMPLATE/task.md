@@ -1,33 +1,32 @@
 ---
 name: Task
-about: Một deliverable kỹ thuật hoặc báo cáo (0.5–2 ngày)
-title: "[Task] "
-labels: ["type: data", "priority: P1"]
+about: Tạo issue cho một công việc phát triển trong đồ án
+title: "[TASK] "
+labels: ["type: data", "status: needs-review"]
 assignees: ""
 ---
 
 ## Mục tiêu
-<!-- 1–2 câu: issue này tạo ra cái gì, để ai dùng. -->
+> Mô tả ngắn gọn việc cần làm (ví dụ: "viết data_prep.py để sinh splits.csv", "train MobileNetV2 trên Colab").
 
 ## In scope
--
+- ...
 
 ## Out of scope
--
+- ...
 
 ## Acceptance Criteria
-<!-- 3–6 điều kiện kiểm chứng được. Xong khi tất cả đều tick. -->
-- [ ]
-- [ ]
-- [ ]
+- [ ] Code chạy được bằng **một lệnh** ghi trong README hoặc PR.
+- [ ] Có artifact đúng thư mục (`outputs/figures`, `outputs/tables`, `outputs/models`…).
+- [ ] Có screenshot hoặc bảng số liệu chứng minh kết quả.
+- [ ] Không commit dữ liệu/checkpoint nặng.
+- [ ] Docs/interface-contract cập nhật nếu có thay đổi liên quan.
 
-## Artifacts
-<!-- File / thư mục / screenshot cần có trong PR -->
--
+## Artifacts (file/thư mục cần có)
+- ...
 
 ## Dependencies
-<!-- Blocked by #... -->
--
+Blocked by #
 
-## Notes
-<!-- Link tài liệu, quyết định liên quan, cảnh báo -->
+## Ghi chú
+- Nếu issue này liên quan đến `docs/interface-contract.md`, cần duyệt của **A + C** (thêm **B** nếu đụng model artifact).

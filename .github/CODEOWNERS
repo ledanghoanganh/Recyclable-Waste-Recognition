@@ -1,28 +1,21 @@
-# CODEOWNERS — thay @member-a / @member-b / @member-c bằng username GitHub thật.
-# Cú pháp: <pattern> <owner>...
-# Tài liệu: https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
+# CODEOWNERS — Recyclable Waste Recognition
+# Phân công theo docs/kehoach.md (thành viên A / B / C)
 
-# --- Dữ liệu & đánh giá (A) ---
-/src/data_prep.py               @member-a
-/src/preprocessing.py           @member-a
-/src/evaluate.py                @member-a
-/data/                          @member-a
+# --- Thành viên A: Dữ liệu, tiền xử lý, evaluation ---
+/src/data_prep.py        @A
+/src/preprocessing.py    @A
+/src/evaluate.py         @A
 
-# --- Model & phân tích lỗi (B) ---
-/src/classical_baseline.py      @member-b
-/src/train_models.py            @member-b
-/src/error_analysis.py          @member-b
-/notebooks/                     @member-b
+# --- Thành viên B: Mô hình chính, baseline cổ điển, phân tích lỗi ---
+/src/classical_baseline.py @B
+/src/train_models.py     @B
+/src/error_analysis.py   @B
 
-# --- Cải tiến, app, robustness, báo cáo (C) ---
-/src/improved_model.py          @member-c
-/src/robustness_ablation.py     @member-c
-/app/                           @member-c
-/report/                        @member-c
+# --- Thành viên C: Cải tiến, robustness/ablation, web demo, báo cáo ---
+/src/improved_model.py   @C
+/src/robustness_ablation.py @C
+/app/                    @C
+/report/                 @C
 
-# --- Tài liệu dùng chung: C review, A/B có thể comment ---
-/docs/                          @member-c
-/.github/                       @member-c
-
-# Fallback: bỏ comment nếu muốn C review mọi file còn lại.
-# *                             @member-c
+# --- Interface contract: cần duyệt A + C (thêm B nếu đụng model artifact) ---
+/docs/interface-contract.md @A @C

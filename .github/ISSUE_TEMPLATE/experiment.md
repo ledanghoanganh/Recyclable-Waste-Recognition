@@ -1,40 +1,29 @@
 ---
 name: Experiment
-about: Một lần train/đánh giá lớn — lưu config + kết quả để viết báo cáo
-title: "[Exp] "
-labels: ["experiment"]
+about: Ghi lại lần train/mô hình lớn (thí nghiệm deep learning)
+title: "[EXP] "
+labels: ["experiment", "status: needs-review"]
 assignees: ""
 ---
 
-## Giả thuyết
-<!-- Ví dụ: CLAHE cải thiện Recall lớp trash trên ảnh thiếu sáng. -->
+## Mục tiêu
+> Huấn luyện mô hình / thí nghiệm nào? (ví dụ: "ResNet50 + CLAHE", "MobileNetV2 + weighted loss")
 
-## Cấu hình
-| Trường | Giá trị |
-|---|---|
-| Model / backbone | |
-| Dataset version (`splits.csv` commit/hash) | |
-| Input size | |
-| Batch size | |
-| Optimizer / LR / scheduler | |
-| Epochs | |
-| Augmentation | |
-| Loss | |
-| Seed | |
+## Cấu hình (config)
+- Backbone: `custom_cnn` / `mobilenetv2` / `resnet50` / `efficientnetb0`
+- Epochs:
+- Batch size:
+- Optimizer / learning rate:
+- Preprocessing flags (CLAHE, augmentation, weighted loss…):
 
 ## Kết quả
-| Metric | Value |
-|---|---|
-| Accuracy | |
-| Precision (macro) | |
-| Recall (macro) | |
-| F1 (macro) | |
-| FPS | |
+- Accuracy / Precision / Recall / F1 (macro & weighted):
+- Per-class metrics (đặc biệt lớp `trash`):
+- Confusion matrix (hình ảnh):
+- Latency ms/ảnh & FPS:
+- Link checkpoint (Google Drive / GitHub Releases):
+- `dataset_version` (git commit hash của `data/processed/splits.csv`):
 
-## Artifacts
-- Checkpoint:
-- Log / W&B run:
-- Figures:
-
-## Kết luận
-<!-- Giữ hay bỏ? Có đưa vào báo cáo Chương 5 không? -->
+## Ghi chú
+- Không commit file `.pth` vào repo. Dán link checkpoint ở trên.
+- Nếu thay đổi giao diện predict hoặc schema artifact, cập nhật `docs/interface-contract.md` trong cùng PR.
