@@ -117,18 +117,24 @@ def build_distribution(records: list[dict[str, str]]) -> None:
     splits = ["train", "val", "test"]
     counts = Counter((row["split"], row["label"]) for row in records)
     fig, ax = plt.subplots(figsize=(9, 5))
-    x, width = list(range(len(labels))), 0.24
-    for i, (split, color) in enumerate(zip(splits, ("#3977b8", "#e39a36", "#5a9e63"))):
-        bars = ax.bar([p + (i - 1) * width for p in x],
-                      [counts[split, label] for label in labels], width,
+    x = list(range(len(labels)))
+    bottoms = [0] * len(labels)
+    for split, color in zip(splits, ("#3977b8", "#e39a36", "#5a9e63")):
+        values = [counts[split, label] for label in labels]
+        bars = ax.bar(x, values, bottom=bottoms, width=0.62,
                       label=split.capitalize(), color=color)
-        ax.bar_label(bars, padding=2, fontsize=8)
+        ax.bar_label(bars, labels=[str(value) for value in values],
+                     label_type="center", fontsize=9, color="white", fontweight="bold")
+        bottoms = [bottom + value for bottom, value in zip(bottoms, values)]
+    for pos, total in zip(x, bottoms):
+        ax.annotate(str(total), (pos, total), xytext=(0, 4),
+                    textcoords="offset points", ha="center", va="bottom", fontsize=9)
     ax.set_xticks(x, labels)
     ax.set_ylabel("Number of images")
-    ax.set_title("Class distribution by split (2,050 unique images)")
-    ax.legend(frameon=False, ncol=3)
+    ax.set_title("Balanced class distribution by split (2,050 unique images)")
+    ax.legend(frameon=False, ncol=3, loc="upper center", bbox_to_anchor=(0.5, -0.12))
     ax.spines[["top", "right"]].set_visible(False)
-    fig.tight_layout()
+    fig.tight_layout(rect=(0, 0.07, 1, 1))
     FIGURE.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(FIGURE, dpi=180)
     plt.close(fig)
