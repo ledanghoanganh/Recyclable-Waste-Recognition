@@ -1,8 +1,9 @@
-"""Prepare a clean, reproducible train/validation/test manifest.
+"""Build the notebook's balanced five-class dataset and its split manifest.
 
-By default this uses the six TrashNet classes (PA2). Pass ``--include-organic``
-to add the local Waste Classification ``O`` images (PA1). Images stay in
-``data/raw``; ``data/processed/splits.csv`` contains paths relative to the repo.
+The notebook profile keeps 410 unique images per class (2,050 total): paper,
+plastic, glass, metal, and organic. MD5 duplicates are resolved before
+sampling. Images are validated, split 70/15/15 with seed 42, and written under
+data/processed/balanced_dataset/.
 """
 
 from __future__ import annotations
@@ -11,66 +12,62 @@ import argparse
 import csv
 import hashlib
 import random
-import sys
+import shutil
 import zipfile
 from collections import Counter
 from pathlib import Path, PurePosixPath
 
 try:
     from PIL import Image, UnidentifiedImageError
-except ImportError as exc:  # pragma: no cover - environment-specific message
+except ImportError as exc:  # pragma: no cover
     raise SystemExit("Missing Pillow. Install it with: pip install pillow") from exc
-
 
 ROOT = Path(__file__).resolve().parents[1]
 RAW_ROOT = ROOT / "data" / "raw"
 TRASHNET_ROOT = RAW_ROOT / "Garbage classification" / "Garbage classification"
-CLASSES = ("paper", "glass", "plastic", "metal", "cardboard", "trash")
+OUTPUT_ROOT = ROOT / "data" / "processed" / "balanced_dataset"
+MANIFEST = ROOT / "data" / "processed" / "splits.csv"
+FIGURE = ROOT / "outputs" / "figures" / "class_dist.png"
+# Prefer the class with no source surplus when identical files have conflicting labels.
+CLASSES = ("metal", "paper", "plastic", "glass", "organic")
 EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff"}
-SPLITS = (("train", 0.70), ("val", 0.15), ("test", 0.15))
+SEED = 42
 
 
 def extract_trashnet_branch(archive: Path, destination: Path) -> int:
-    """Extract image files from one canonical TrashNet branch only."""
-    wanted = "garbage classification/garbage classification/"
-    extracted = 0
+    """Extract images from one canonical TrashNet branch in a possibly duplicated ZIP."""
+    branches: dict[str, list[zipfile.ZipInfo]] = {}
     with zipfile.ZipFile(archive) as zf:
-        # Identify the branch from path components, then take image descendants
-        # from its first copy.
-        branches: dict[str, list[zipfile.ZipInfo]] = {}
         for info in zf.infolist():
             if info.is_dir():
                 continue
             parts = PurePosixPath(info.filename.replace("\\", "/")).parts
             for i in range(len(parts) - 1):
-                if (parts[i].lower(), parts[i + 1].lower()) == (
+                if tuple(part.lower() for part in parts[i:i + 2]) == (
                     "garbage classification", "garbage classification"
                 ):
-                    key = "/".join(p.lower() for p in parts[: i + 2])
+                    key = "/".join(part.lower() for part in parts[:i + 2])
                     branches.setdefault(key, []).append(info)
                     break
         if not branches:
-            raise ValueError(f"No 'Garbage classification/Garbage classification' branch in {archive}")
-        # Several case-only duplicate roots are possible. Choose one branch,
-        # then write its contents into the canonical directory exactly once.
+            raise ValueError(f"No TrashNet branch found in {archive}")
         chosen = sorted(branches)[0]
-        branch_parts = chosen.split("/")
-        chosen_infos = branches[chosen]
-        for info in chosen_infos:
-            raw_parts = PurePosixPath(info.filename.replace("\\", "/")).parts
-            suffix = raw_parts[len(branch_parts):]
+        prefix_len = len(chosen.split("/"))
+        count = 0
+        for info in branches[chosen]:
+            parts = PurePosixPath(info.filename.replace("\\", "/")).parts
+            suffix = parts[prefix_len:]
             if len(suffix) < 2 or Path(suffix[-1]).suffix.lower() not in EXTENSIONS:
                 continue
             target = destination.joinpath(*suffix)
             target.parent.mkdir(parents=True, exist_ok=True)
             with zf.open(info) as source, target.open("wb") as output:
-                output.write(source.read())
-            extracted += 1
-    return extracted
+                shutil.copyfileobj(source, output)
+            count += 1
+    return count
 
 
-def image_digest(path: Path) -> str:
-    """Return the MD5 of a readable image; raise for damaged/unsupported data."""
+def md5_and_validate(path: Path) -> str:
     with Image.open(path) as image:
         image.verify()
     digest = hashlib.md5()
@@ -80,123 +77,134 @@ def image_digest(path: Path) -> str:
     return digest.hexdigest()
 
 
-def stratified_assignments(items: list[tuple[str, Path]], seed: int) -> list[tuple[str, str, Path]]:
-    """Split within each class, with deterministic integer rounding."""
-    grouped: dict[str, list[Path]] = {}
-    for label, path in items:
-        grouped.setdefault(label, []).append(path)
-    rng = random.Random(seed)
-    records: list[tuple[str, str, Path]] = []
-    for label in sorted(grouped):
-        paths = sorted(grouped[label])
-        rng.shuffle(paths)
-        n_train = round(len(paths) * SPLITS[0][1])
-        n_val = round(len(paths) * SPLITS[1][1])
-        boundaries = (n_train, n_train + n_val)
-        records.extend(("train", label, path) for path in paths[: boundaries[0]])
-        records.extend(("val", label, path) for path in paths[boundaries[0]: boundaries[1]])
-        records.extend(("test", label, path) for path in paths[boundaries[1]:])
-    rng.shuffle(records)
-    return records
-
-
-def save_distribution(records: list[tuple[str, str, Path]], output: Path) -> None:
-    try:
-        import matplotlib
-        matplotlib.use("Agg")
-        import matplotlib.pyplot as plt
-    except ImportError as exc:
-        raise SystemExit("Missing matplotlib. Install it with: pip install matplotlib") from exc
-
-    labels = sorted({label for _, label, _ in records})
-    counts = {split: Counter(label for row_split, label, _ in records if row_split == split)
-              for split, _ in SPLITS}
-    fig, ax = plt.subplots(figsize=(max(8, len(labels) * 1.25), 5))
-    x = list(range(len(labels)))
-    width = 0.24
-    palette = ("#3977b8", "#e39a36", "#5a9e63")
-    for index, ((split, _), color) in enumerate(zip(SPLITS, palette)):
-        values = [counts[split][label] for label in labels]
-        bars = ax.bar([pos + (index - 1) * width for pos in x], values,
-                      width=width, label=split.capitalize(), color=color)
-        ax.bar_label(bars, padding=2, fontsize=8)
-    ax.set_xticks(x, labels)
-    ax.set_ylabel("Number of images")
-    ax.set_title("Class distribution by split")
-    ax.legend(frameon=False, ncol=3)
-    ax.spines[["top", "right"]].set_visible(False)
-    fig.tight_layout()
-    output.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(output, dpi=180)
-    plt.close(fig)
-
-
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--archive", type=Path, help="Optional TrashNet zip to extract one canonical branch from")
-    parser.add_argument("--include-organic", action="store_true", help="Add images in data/raw/O (PA1)")
-    parser.add_argument("--seed", type=int, default=42)
-    args = parser.parse_args()
-
-    if args.archive:
-        archive = args.archive if args.archive.is_absolute() else ROOT / args.archive
-        if not archive.is_file():
-            parser.error(f"Archive not found: {archive}")
-        count = extract_trashnet_branch(archive, TRASHNET_ROOT)
-        print(f"Extracted {count} images from one TrashNet branch.")
-
-    source_classes = list(CLASSES)
-    if args.include_organic:
-        source_classes.append("organic")
-    sources: dict[str, list[Path]] = {}
-    for label in source_classes:
+def load_unique_sources() -> tuple[dict[str, list[tuple[Path, str]]], int, int]:
+    """Validate and deduplicate globally, giving stable priority to class order."""
+    seen: set[str] = set()
+    by_class: dict[str, list[tuple[Path, str]]] = {}
+    corrupt = duplicates = 0
+    for label in CLASSES:
         folder = RAW_ROOT / "O" if label == "organic" else TRASHNET_ROOT / label
         if not folder.is_dir():
             raise SystemExit(f"Source folder missing for {label}: {folder}")
-        sources[label] = sorted(
+        candidates = sorted(
             path for path in folder.rglob("*")
             if path.is_file() and path.suffix.lower() in EXTENSIONS
         )
-        if not sources[label]:
-            raise SystemExit(f"No supported images found for {label}: {folder}")
-
-    seen: dict[str, Path] = {}
-    usable: list[tuple[str, Path]] = []
-    corrupt = duplicates = 0
-    for label in source_classes:
-        for path in sources[label]:
+        unique: list[tuple[Path, str]] = []
+        for path in candidates:
             try:
-                digest = image_digest(path)
+                digest = md5_and_validate(path)
             except (OSError, UnidentifiedImageError, SyntaxError, ValueError):
                 corrupt += 1
                 continue
             if digest in seen:
                 duplicates += 1
                 continue
-            seen[digest] = path
-            usable.append((label, path))
+            seen.add(digest)
+            unique.append((path, digest))
+        by_class[label] = unique
+    return by_class, corrupt, duplicates
 
-    counts = Counter(label for label, _ in usable)
-    records = stratified_assignments(usable, args.seed)
-    processed = ROOT / "data" / "processed"
-    processed.mkdir(parents=True, exist_ok=True)
-    manifest = processed / "splits.csv"
-    with manifest.open("w", newline="", encoding="utf-8") as stream:
+
+def build_distribution(records: list[dict[str, str]]) -> None:
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+    except ImportError as exc:
+        raise SystemExit("Missing matplotlib. Install it with: pip install matplotlib") from exc
+    labels = ["paper", "plastic", "glass", "metal", "organic"]
+    splits = ["train", "val", "test"]
+    counts = Counter((row["split"], row["label"]) for row in records)
+    fig, ax = plt.subplots(figsize=(9, 5))
+    x, width = list(range(len(labels))), 0.24
+    for i, (split, color) in enumerate(zip(splits, ("#3977b8", "#e39a36", "#5a9e63"))):
+        bars = ax.bar([p + (i - 1) * width for p in x],
+                      [counts[split, label] for label in labels], width,
+                      label=split.capitalize(), color=color)
+        ax.bar_label(bars, padding=2, fontsize=8)
+    ax.set_xticks(x, labels)
+    ax.set_ylabel("Number of images")
+    ax.set_title("Class distribution by split (2,050 unique images)")
+    ax.legend(frameon=False, ncol=3)
+    ax.spines[["top", "right"]].set_visible(False)
+    fig.tight_layout()
+    FIGURE.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(FIGURE, dpi=180)
+    plt.close(fig)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--archive", type=Path, help="Optional TrashNet ZIP to extract one branch from")
+    args = parser.parse_args()
+    if args.archive:
+        archive = args.archive if args.archive.is_absolute() else ROOT / args.archive
+        if not archive.is_file():
+            parser.error(f"Archive not found: {archive}")
+        extracted = extract_trashnet_branch(archive, TRASHNET_ROOT)
+        print(f"Extracted {extracted} images from one TrashNet branch.")
+
+    sources, corrupt, duplicates = load_unique_sources()
+    short = {label: len(sources[label]) for label in CLASSES if len(sources[label]) < 410}
+    if short:
+        raise SystemExit(f"Need at least 410 unique readable images per class; insufficient: {short}")
+
+    rng = random.Random(SEED)
+    records: list[dict[str, str]] = []
+    # Build on disk as a notebook rerun would; raw sources are left untouched.
+    if OUTPUT_ROOT.exists():
+        shutil.rmtree(OUTPUT_ROOT)
+    for label in CLASSES:
+        chosen = rng.sample(sources[label], 410)
+        rng.shuffle(chosen)
+        partitions = (("train", chosen[:287]), ("val", chosen[287:348]), ("test", chosen[348:]))
+        for split, images in partitions:
+            for source, digest in images:
+                name = f"{digest[:10]}_{source.name}"
+                relative = Path(split) / label / name
+                destination = OUTPUT_ROOT / relative
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(source, destination)
+                records.append({
+                    "filepath": (Path("data/processed/balanced_dataset") / relative).as_posix(),
+                    "label": label,
+                    "split": split,
+                    "source_filepath": source.relative_to(ROOT).as_posix(),
+                })
+
+    OUTPUT_ROOT.mkdir(parents=True, exist_ok=True)
+    with (OUTPUT_ROOT / "labels.csv").open("w", newline="", encoding="utf-8") as stream:
+        writer = csv.DictWriter(stream, fieldnames=("filepath", "label", "split", "source_filepath"))
+        writer.writeheader()
+        writer.writerows({**row, "filepath": Path(row["filepath"]).relative_to(
+            "data/processed/balanced_dataset").as_posix()} for row in records)
+    with (OUTPUT_ROOT / "class_counts.csv").open("w", newline="", encoding="utf-8") as stream:
         writer = csv.writer(stream)
-        writer.writerow(("filepath", "label", "split"))
-        for split, label, path in records:
-            writer.writerow((path.relative_to(ROOT).as_posix(), label, split))
+        writer.writerow(("split", "label", "image_count"))
+        counts = Counter((row["split"], row["label"]) for row in records)
+        writer.writerows((split, label, counts[split, label])
+                         for split in ("train", "val", "test") for label in CLASSES)
+    (OUTPUT_ROOT / "README.txt").write_text(
+        "Balanced five-class waste image dataset\n"
+        "Classes: paper, plastic, glass, metal, organic\n"
+        f"Random seed: {SEED}\nImages per class: 410\nTotal unique images: 2050\n"
+        "Splits: train 70%, val 15%, test 15% (287/61/62 per class).\n"
+        "MD5 duplicates and unreadable images are excluded before sampling.\n",
+        encoding="utf-8",
+    )
+    with MANIFEST.open("w", newline="", encoding="utf-8") as stream:
+        writer = csv.DictWriter(stream, fieldnames=("filepath", "label", "split"))
+        writer.writeheader()
+        writer.writerows({key: row[key] for key in ("filepath", "label", "split")} for row in records)
 
-    figure = ROOT / "outputs" / "figures" / "class_dist.png"
-    save_distribution(records, figure)
-
-    print(f"Dataset mode: {'PA1 (TrashNet + organic)' if args.include_organic else 'PA2 (TrashNet)'}")
-    print(f"Total usable unique images: {len(records)}; corrupt: {corrupt}; duplicate MD5: {duplicates}")
-    print("Class counts:", ", ".join(f"{name}={counts[name]}" for name in source_classes))
-    print(f"Manifest: {manifest.relative_to(ROOT).as_posix()} ({len(records)} rows)")
-    print(f"Distribution chart: {figure.relative_to(ROOT).as_posix()}")
+    build_distribution(records)
+    print(f"Unique images written: {len(records)}; classes: 5 x 410; corrupt: {corrupt}; MD5 duplicates: {duplicates}")
+    print(f"Manifest: {MANIFEST.relative_to(ROOT).as_posix()} ({len(records)} rows)")
+    print(f"Dataset: {OUTPUT_ROOT.relative_to(ROOT).as_posix()}")
+    print(f"Chart: {FIGURE.relative_to(ROOT).as_posix()}")
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main())
