@@ -18,15 +18,16 @@ from sklearn.svm import SVC
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = Path("data/processed/splits.csv")
+OUTPUT_TABLES_DIR = ROOT / "outputs/tables"
 
 
-def extract_features(path):
+def extract_features(path: str | Path) -> np.ndarray:
     """Đọc một ảnh và trả về vector đặc trưng HSV, HOG, LBP và Canny."""
     image = cv2.imread(str(ROOT / path))
     if image is None:
         raise ValueError(f"Không đọc được ảnh {path}")
 
-    image = cv2.resize(image, (224, 224))
+    image = cv2.resize(image, (224, 224), interpolation=cv2.INTER_LINEAR)
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
 
@@ -116,7 +117,7 @@ def fit_and_predict(model, x_train, y_train, evaluation):
 def save_results(metrics):
     """Lưu metrics của một mô hình vào JSON và in tóm tắt ra terminal."""
     name = metrics["model_name"]
-    output_dir = ROOT / "outputs/tables"
+    output_dir = OUTPUT_TABLES_DIR
     # Giữ kết quả test ở đường dẫn quy định trong interface contract.
     if metrics["split"] == "val":
         output_dir /= "val"
