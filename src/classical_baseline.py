@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import argparse
 import csv
 import json
@@ -5,13 +7,14 @@ import subprocess
 from hashlib import sha256
 from pathlib import Path
 from time import perf_counter
+from typing import Any
 
 import cv2
 import numpy as np
 from skimage.feature import hog, local_binary_pattern
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import accuracy_score, classification_report, confusion_matrix
-from sklearn.pipeline import make_pipeline
+from sklearn.pipeline import Pipeline, make_pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.svm import SVC
 
@@ -49,7 +52,7 @@ def extract_features(path: str | Path) -> np.ndarray:
     )
 
 
-def dataset_version():
+def dataset_version() -> str:
     """Trả về mã nhận diện phiên bản splits.csv dùng trong lần chạy."""
     try:
         commit = subprocess.check_output(
@@ -67,7 +70,12 @@ def dataset_version():
     return "sha256:" + sha256((ROOT / MANIFEST).read_bytes()).hexdigest()
 
 
-def build_metrics(y_true, predictions, class_names, ms_per_image):
+def build_metrics(
+    y_true: list[str],
+    predictions: list[str],
+    class_names: list[str],
+    ms_per_image: float,
+) -> dict[str, Any]:
     """So sánh nhãn thật với dự đoán và trả về metrics theo schema của nhóm."""
     # Dùng cùng thứ tự lớp cho báo cáo và ma trận nhầm lẫn.
     report = classification_report(
@@ -97,7 +105,12 @@ def build_metrics(y_true, predictions, class_names, ms_per_image):
     return metrics
 
 
-def fit_and_predict(model, x_train, y_train, evaluation):
+def fit_and_predict(
+    model: Pipeline | RandomForestClassifier,
+    x_train: np.ndarray,
+    y_train: list[str],
+    evaluation: list[dict[str, str]],
+) -> tuple[list[str], float, float]:
     """Huấn luyện một mô hình và trả về dự đoán cùng thời gian train và inference."""
     # Thời gian train chỉ đo bước fit trên đặc trưng đã trích trước đó.
     start = perf_counter()
@@ -114,7 +127,7 @@ def fit_and_predict(model, x_train, y_train, evaluation):
     return predictions, train_seconds, ms_per_image
 
 
-def save_results(metrics):
+def save_results(metrics: dict[str, Any]) -> None:
     """Lưu metrics của một mô hình vào JSON và in tóm tắt ra terminal."""
     name = metrics["model_name"]
     output_dir = OUTPUT_TABLES_DIR
@@ -133,7 +146,7 @@ def save_results(metrics):
     print(f"Saved {output_path.relative_to(ROOT)}", flush=True)
 
 
-def main():
+def main() -> None:
     """Đọc dữ liệu, huấn luyện và đánh giá hai mô hình, rồi lưu kết quả."""
     parser = argparse.ArgumentParser(description="Train and evaluate classical baselines")
     parser.add_argument("--split", choices=("val", "test"), default="val")
