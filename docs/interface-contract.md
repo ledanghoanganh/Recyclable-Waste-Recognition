@@ -62,10 +62,12 @@ Thứ tự lớp **cố định** trong toàn bộ project (index = class id):
 
 | Bước | Tham số |
 |---|---|
-| Resize | `224×224`, bilinear |
-| Denoise | Gaussian `3×3` **hoặc** Median `3` (chọn 1, ghi rõ trong config) |
-| CLAHE | Trên kênh `L` của LAB, `clipLimit=2.0`, `tileGridSize=(8,8)` |
+| Resize | Giữ tỉ lệ, fit vào `224×224`, padding đen; Pillow LANCZOS |
+| Sharpen | Pillow `UnsharpMask`, nhẹ: `radius=1`, `percent=50`, `threshold=3` |
 | Normalize | ImageNet: `mean=[0.485,0.456,0.406]`, `std=[0.229,0.224,0.225]` |
+
+Denoise (Gaussian/Median) và CLAHE trên L của LAB không thuộc pipeline hiện tại.
+Canny chỉ là ảnh trung gian hiển thị, không phải đầu vào model.
 
 ### 2.3. Augmentation (chỉ train)
 
@@ -75,7 +77,7 @@ Thứ tự lớp **cố định** trong toàn bộ project (index = class id):
 ### 2.4. Hàm công khai trong `src/preprocessing.py`
 
 ```python
-def preprocess_image(image, *, use_clahe: bool = True, denoise: str = "gaussian") -> np.ndarray:
+def preprocess_image(image) -> np.ndarray:
     """RGB uint8 -> float32 (224,224,3) đã normalize ImageNet."""
 
 def preprocess_for_display(image) -> dict:
@@ -85,8 +87,8 @@ def preprocess_for_display(image) -> dict:
         {
           "original": np.ndarray,   # RGB uint8
           "resized": np.ndarray,
-          "denoised": np.ndarray,
-          "clahe": np.ndarray,
+          "sharpened": np.ndarray,
+          "normalized": np.ndarray,
           "canny": np.ndarray,      # uint8 grayscale
         }
     """
@@ -180,8 +182,8 @@ def predict_with_intermediates(image) -> dict:
           "intermediates": {
               "original": np.ndarray,
               "resized": np.ndarray,
-              "denoised": np.ndarray,
-              "clahe": np.ndarray,
+              "sharpened": np.ndarray,
+              "normalized": np.ndarray,
               "canny": np.ndarray,
               "gradcam": np.ndarray | None
           },
