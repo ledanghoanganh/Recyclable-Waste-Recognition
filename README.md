@@ -186,3 +186,6 @@ Tóm tắt: **1 issue → 1 branch → 1 PR → 1 reviewer → squash merge**. C
 ## Ghi chú học thuật
 
 Đồ án phục vụ mục đích học tập tại HCMUTE. Dữ liệu TrashNet thuộc bản quyền của tác giả gốc; mọi nguồn dữ liệu và thư viện được trích dẫn trong báo cáo theo chuẩn IEEE.
+
+## Dự kiến báo cáo:
+- [REPORT](docs/REPORT.pdf)
