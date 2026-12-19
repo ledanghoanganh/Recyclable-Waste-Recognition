@@ -240,6 +240,7 @@ data/real_world_test/*
 # --- Model checkpoints / weights ---
 outputs/models/*
 !outputs/models/.gitkeep
+!outputs/models/README.md
 *.pth
 *.pt
 *.h5
