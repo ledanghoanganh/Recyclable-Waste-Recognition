@@ -1,4 +1,4 @@
-"""Offline checks for MobileNetV2 transfer learning and checkpoint loading."""
+"""Offline checks for transfer learning and checkpoint loading."""
 
 import json
 from pathlib import Path
@@ -34,14 +34,40 @@ def test_mobilenet_training_only_changes_classifier(monkeypatch: pytest.MonkeyPa
     assert not torch.equal(before, model.classifier[1].weight)
 
 
-@pytest.mark.parametrize("name", ["custom_cnn", "mobilenetv2"])
+def test_resnet_training_only_changes_fc(monkeypatch: pytest.MonkeyPatch) -> None:
+    original = train.resnet50
+
+    def offline_model(*, weights):
+        assert weights is train.ResNet50_Weights.IMAGENET1K_V2
+        return original(weights=None)
+
+    monkeypatch.setattr(train, "resnet50", offline_model)
+    model = train.build_model("resnet50", pretrained=True)
+    trainable = {name for name, p in model.named_parameters() if p.requires_grad}
+    assert trainable == {"fc.weight", "fc.bias"}
+    assert sum(p.numel() for p in model.fc.parameters()) == 10245
+
+    before = model.fc.weight.detach().clone()
+    stats = model.bn1.running_mean.clone()
+    batch = TensorDataset(torch.randn(2, 3, 64, 64), torch.tensor([0, 1]))
+    train.run_epoch(
+        model, DataLoader(batch, batch_size=2), nn.CrossEntropyLoss(),
+        torch.device("cpu"), torch.optim.AdamW(model.fc.parameters()),
+    )
+    assert model.fc.training
+    assert all(not m.training for m in model.modules() if isinstance(m, nn.BatchNorm2d))
+    assert torch.equal(stats, model.bn1.running_mean)
+    assert not torch.equal(before, model.fc.weight)
+
+
+@pytest.mark.parametrize("name", ["custom_cnn", "mobilenetv2", "resnet50"])
 def test_checkpoint_round_trip(
     name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(train, "_inference_model", None)
     model = train.build_model(name).eval()
     torch.save(model.state_dict(), tmp_path / "best_model.pth")
-    if name == "mobilenetv2":
+    if name != "custom_cnn":
         (tmp_path / "config.json").write_text(json.dumps({"backbone": name}))
     loaded = train.load_model(tmp_path)
     images = torch.randn(1, 3, 64, 64)

@@ -1,4 +1,4 @@
-"""Train and evaluate Custom CNN or MobileNetV2 on splits.csv."""
+"""Train and evaluate Custom CNN, MobileNetV2 or ResNet50 on splits.csv."""
 
 from __future__ import annotations
 
@@ -20,7 +20,9 @@ from PIL import Image
 from sklearn.metrics import accuracy_score, classification_report, confusion_matrix
 from torch import Tensor, nn
 from torch.utils.data import DataLoader, Dataset
-from torchvision.models import MobileNet_V2_Weights, mobilenet_v2
+from torchvision.models import (
+    MobileNet_V2_Weights, MobileNetV2, ResNet, ResNet50_Weights, mobilenet_v2, resnet50,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -38,6 +40,8 @@ from src.preprocessing import (  # noqa: E402
 MANIFEST = ROOT / "data" / "processed" / "splits.csv"
 MODELS_DIR = ROOT / "outputs" / "models"
 MOBILE_WEIGHTS = MobileNet_V2_Weights.IMAGENET1K_V2
+RESNET_WEIGHTS = ResNet50_Weights.IMAGENET1K_V2
+TRANSFER_WEIGHTS = {"mobilenetv2": MOBILE_WEIGHTS, "resnet50": RESNET_WEIGHTS}
 TABLES_DIR = ROOT / "outputs" / "tables"
 CLASS_NAMES = ("paper", "plastic", "glass", "metal", "organic")
 SEED = 42
@@ -101,6 +105,12 @@ def build_model(name: str, *, pretrained: bool = False) -> nn.Module:
         model.features.requires_grad_(False)
         model.classifier[1] = nn.Linear(model.last_channel, len(CLASS_NAMES))
         return model
+    if name == "resnet50":
+        model = resnet50(weights=RESNET_WEIGHTS if pretrained else None)
+        # Đóng băng trước khi thay fc để chỉ lớp mới (2.048 → 5) được học.
+        model.requires_grad_(False)
+        model.fc = nn.Linear(model.fc.in_features, len(CLASS_NAMES))
+        return model
     raise ValueError(f"Unknown backbone: {name}")
 
 
@@ -114,9 +124,12 @@ def run_epoch(
     """Tính loss và accuracy trong một epoch, cập nhật model khi train."""
     training = optimizer is not None
     model.train(training)
-    # Frozen BatchNorm layers must also keep their ImageNet running statistics.
-    if training and not any(p.requires_grad for p in model.features.parameters()):
+    # Tắt cập nhật thống kê BatchNorm của backbone khi chỉ học lớp phân loại.
+    if training and isinstance(model, MobileNetV2):
         model.features.eval()
+    if training and isinstance(model, ResNet):
+        model.eval()
+        model.fc.train()
     total_loss = 0.0
     correct = 0
     samples = 0
@@ -141,7 +154,9 @@ def run_epoch(
 
 
 def dataset_version() -> str:
-    """Dùng commit của splits.csv khi file khớp Git, hoặc SHA-256 khi chạy local."""
+    """Dùng commit nếu splits.csv khớp Git, dùng SHA-256 cho gói ZIP trên Colab."""
+    if not (ROOT / ".git").exists():
+        return "sha256:" + sha256(MANIFEST.read_bytes()).hexdigest()
     try:
         path = MANIFEST.relative_to(ROOT).as_posix()
         commit = subprocess.check_output(
@@ -211,7 +226,7 @@ def plot_history(history: dict[str, list[float]], output_path: Path) -> None:
             axis.plot(range(1, len(values) + 1), values, marker="o", label=split)
         axis.set(xlabel="Epoch", ylabel=metric.capitalize())
         axis.legend()
-    figure.savefig(output_path, dpi=200)
+    figure.savefig(output_path, dpi=300)
 
 
 _inference_model: nn.Module | None = None
@@ -254,7 +269,7 @@ def predict_with_intermediates(image: Image.Image | np.ndarray) -> dict[str, Any
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--model", choices=("custom_cnn", "mobilenetv2"), default="custom_cnn")
+    parser.add_argument("--model", choices=("custom_cnn", *TRANSFER_WEIGHTS), default="custom_cnn")
     parser.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
     parser.add_argument("--epochs", type=int, default=10)
     parser.add_argument("--batch-size", type=int, default=32)
@@ -268,10 +283,10 @@ def main() -> None:
         help="Minimum gain in validation accuracy on the 0-1 scale",
     )
     parser.add_argument("--split", choices=("val", "test"),
-                        help="Evaluation split (MobileNetV2: val, Custom CNN: test)")
+                        help="Evaluation split (MobileNetV2/ResNet50: val, Custom CNN: test)")
     args = parser.parse_args()
     if args.split is None:
-        args.split = "val" if args.model == "mobilenetv2" else "test"
+        args.split = "val" if args.model in TRANSFER_WEIGHTS else "test"
     if args.epochs < 1 or args.batch_size < 1 or not np.isfinite(args.lr) or args.lr <= 0:
         parser.error("epochs, batch size and learning rate must be positive")
     if args.patience < 1 or not 0 < args.min_delta <= 1:
@@ -305,10 +320,11 @@ def main() -> None:
     val_loader = DataLoader(val, batch_size=args.batch_size, pin_memory=pinned)
 
     run_dir = MODELS_DIR / args.model
-    mobile = args.model == "mobilenetv2"
-    model = build_model(args.model, pretrained=mobile).to(device)
+    weights = TRANSFER_WEIGHTS.get(args.model)
+    transfer = weights is not None
+    model = build_model(args.model, pretrained=transfer).to(device)
     criterion = nn.CrossEntropyLoss()
-    optimizer_cls = torch.optim.AdamW if mobile else torch.optim.Adam
+    optimizer_cls = torch.optim.AdamW if transfer else torch.optim.Adam
     optimizer = optimizer_cls((p for p in model.parameters() if p.requires_grad), lr=args.lr)
     scheduler = torch.optim.lr_scheduler.StepLR(optimizer, step_size=5, gamma=0.5)
     config = {
@@ -317,8 +333,8 @@ def main() -> None:
         "batch_size": args.batch_size,
         "optimizer": optimizer_cls.__name__,
         "weight_decay": optimizer.defaults["weight_decay"],
-        "weights": MOBILE_WEIGHTS.name if mobile else None,
-        "frozen_backbone": mobile,
+        "weights": weights.name if weights is not None else None,
+        "frozen_backbone": transfer,
         "learning_rate": args.lr,
         "scheduler": {"name": "StepLR", "step_size": 5, "gamma": 0.5},
         "early_stopping": {
