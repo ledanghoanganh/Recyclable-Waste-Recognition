@@ -6,6 +6,7 @@ Git bỏ qua các thư mục chứa trọng số. Sau khi clone repo, tải bộ
 |---|---|---|---:|---:|
 | [Custom CNN #7](../../docs/issues/W1.7-custom-cnn.md) | [Google Drive](https://drive.google.com/drive/folders/1JvvVnuIt6M63Qtf_lT7GR-DktNN9ZFh-?usp=drive_link) | `outputs/models/custom_cnn/` | 23 | 71,15% |
 | [MobileNetV2 #8](../../docs/issues/W1.8-mobilenetv2.md) | [Google Drive](https://drive.google.com/drive/folders/1Do-v5abvBAxdyHq29l5u1e1Q2Y_H6QW5?usp=sharing) | `outputs/models/mobilenetv2/` | 13 | 89,18% |
+| [ResNet50 #13](../../docs/issues/W2.1-resnet50.md) | [Google Drive](https://drive.google.com/drive/folders/1bVUWAw6W592Icg1VD9wNjlaFrbBnQ4Pn?usp=sharing) | `outputs/models/resnet50/` | 11 | 91,48% |
 
 ## Nội dung mỗi bộ tệp
 
