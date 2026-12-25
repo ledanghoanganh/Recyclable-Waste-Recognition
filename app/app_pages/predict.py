@@ -10,7 +10,7 @@ from PIL import Image, UnidentifiedImageError
 import streamlit as st
 
 import bin_rules
-import mock_predictor
+import model_predictor
 import stats_db
 
 LABEL_DISPLAY: dict[str, str] = {
@@ -73,7 +73,7 @@ if uploaded_file is not None:
         st.stop()
 
     if st.session_state.get("last_logged_key") != current_key:
-        result = mock_predictor.predict_with_intermediates(pil_image)
+        result = model_predictor.predict_with_intermediates(pil_image)
         filename = getattr(uploaded_file, "name", "") or f"{source_tag}.jpg"
         stats_db.log_prediction(
             label=result["pred_label"],
