@@ -17,7 +17,6 @@ import numpy as np
 import torch
 from matplotlib.figure import Figure
 from PIL import Image
-from sklearn.metrics import accuracy_score, classification_report, confusion_matrix
 from torch import Tensor, nn
 from torch.utils.data import DataLoader, Dataset
 from torchvision.models import (
@@ -28,6 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from src.evaluate import CLASS_NAMES, evaluate_predictions  # noqa: E402
 from src.preprocessing import (  # noqa: E402
     IMAGE_SIZE,
     IMAGENET_MEAN,
@@ -43,7 +43,6 @@ MOBILE_WEIGHTS = MobileNet_V2_Weights.IMAGENET1K_V2
 RESNET_WEIGHTS = ResNet50_Weights.IMAGENET1K_V2
 TRANSFER_WEIGHTS = {"mobilenetv2": MOBILE_WEIGHTS, "resnet50": RESNET_WEIGHTS}
 TABLES_DIR = ROOT / "outputs" / "tables"
-CLASS_NAMES = ("paper", "plastic", "glass", "metal", "organic")
 SEED = 42
 
 
@@ -183,34 +182,7 @@ def evaluate(model: nn.Module, dataset: WasteDataset, device: torch.device) -> d
         predictions.append(model(image.unsqueeze(0).to(device)).argmax(dim=1).item())
         truth.append(label)
     latency = 1000 * (perf_counter() - start) / len(dataset)
-
-    labels = list(range(len(CLASS_NAMES)))
-    report = classification_report(
-        truth, predictions, labels=labels, target_names=CLASS_NAMES,
-        output_dict=True, zero_division=0,
-    )
-    metrics: dict[str, Any] = {
-        "n_samples": len(dataset),
-        "accuracy": accuracy_score(truth, predictions),
-        "per_class": {
-            label: {
-                "precision": report[label]["precision"],
-                "recall": report[label]["recall"],
-                "f1": report[label]["f1-score"],
-                "support": int(report[label]["support"]),
-            }
-            for label in CLASS_NAMES
-        },
-        "confusion_matrix": confusion_matrix(truth, predictions, labels=labels).tolist(),
-        "latency_ms_per_image": latency,
-        "fps": 1000 / latency,
-    }
-    for average in ("macro", "weighted"):
-        scores = report[f"{average} avg"]
-        metrics[f"precision_{average}"] = scores["precision"]
-        metrics[f"recall_{average}"] = scores["recall"]
-        metrics[f"f1_{average}"] = scores["f1-score"]
-    return metrics
+    return evaluate_predictions(truth, predictions, inference_times_ms=latency)
 
 
 def write_json(path: Path, data: dict[str, Any] | tuple[str, ...]) -> None:
@@ -218,12 +190,15 @@ def write_json(path: Path, data: dict[str, Any] | tuple[str, ...]) -> None:
     path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
 
-def plot_history(history: dict[str, list[float]], output_path: Path) -> None:
+def plot_history(
+    history: dict[str, list[float]], output_path: Path, *, epochs: list[int] | None = None,
+) -> None:
     figure = Figure(figsize=(9, 3.5), layout="constrained")
     for axis, metric in zip(figure.subplots(1, 2), ("loss", "accuracy")):
         for split in ("train", "val"):
             values = history[f"{split}_{metric}"]
-            axis.plot(range(1, len(values) + 1), values, marker="o", label=split)
+            steps = range(1, len(values) + 1) if epochs is None else epochs
+            axis.plot(steps, values, marker="o", label=split)
         axis.set(xlabel="Epoch", ylabel=metric.capitalize())
         axis.legend()
     figure.savefig(output_path, dpi=300)
@@ -239,7 +214,7 @@ def load_model(run_dir: str | Path, device: str | torch.device = "cpu") -> nn.Mo
     config = json.loads(config_path.read_text(encoding="utf-8")) if config_path.exists() else {}
     model = build_model(config.get("backbone", "custom_cnn")).to(device)
     weights = torch.load(Path(run_dir) / "best_model.pth", map_location=device, weights_only=True)
-    model.load_state_dict(weights)
+    model.load_state_dict(weights.get("state_dict", weights))
     model.eval()
     _inference_model = model
     return model
@@ -360,34 +335,36 @@ def main() -> None:
     patience_reference: float | None = None
     epochs_without_gain = 0
     start = perf_counter()
-    for epoch in range(1, args.epochs + 1):
-        train_loss, train_accuracy = run_epoch(model, train_loader, criterion, device, optimizer)
-        val_loss, val_accuracy = run_epoch(model, val_loader, criterion, device)
-        history["train_loss"].append(train_loss)
-        history["train_accuracy"].append(train_accuracy)
-        history["val_loss"].append(val_loss)
-        history["val_accuracy"].append(val_accuracy)
-        # Lưu mọi mức cải thiện, kể cả khi chưa đủ để đặt lại bộ đếm chờ.
-        if val_accuracy > best_accuracy:
-            best_accuracy = val_accuracy
-            best_epoch = epoch
-            torch.save(model.state_dict(), run_dir / "best_model.pth")
-        # Chỉ đặt lại bộ đếm khi mức tăng đạt min_delta so với mốc gần nhất.
-        if patience_reference is None or val_accuracy >= patience_reference + args.min_delta:
-            patience_reference = val_accuracy
-            epochs_without_gain = 0
-        else:
-            epochs_without_gain += 1
-        scheduler.step()
-        print(
-            f"Epoch {epoch}/{args.epochs} | train loss {train_loss:.3f}, acc {train_accuracy:.3f} | "
-            f"val loss {val_loss:.3f}, acc {val_accuracy:.4f} | "
-            f"patience {epochs_without_gain}/{args.patience}",
-            flush=True,
-        )
-        if epochs_without_gain >= args.patience and epoch < args.epochs:
-            print(f"Early stopping at epoch {epoch}. Best checkpoint: epoch {best_epoch}.", flush=True)
-            break
+    with (run_dir / "train.log").open("w", encoding="utf-8") as log:
+        for epoch in range(1, args.epochs + 1):
+            train_loss, train_accuracy = run_epoch(model, train_loader, criterion, device, optimizer)
+            val_loss, val_accuracy = run_epoch(model, val_loader, criterion, device)
+            history["train_loss"].append(train_loss)
+            history["train_accuracy"].append(train_accuracy)
+            history["val_loss"].append(val_loss)
+            history["val_accuracy"].append(val_accuracy)
+            # Lưu mọi mức cải thiện, kể cả khi chưa đủ để đặt lại bộ đếm chờ.
+            if val_accuracy > best_accuracy:
+                best_accuracy = val_accuracy
+                best_epoch = epoch
+                torch.save(model.state_dict(), run_dir / "best_model.pth")
+            # Chỉ đặt lại bộ đếm khi mức tăng đạt min_delta so với mốc gần nhất.
+            if patience_reference is None or val_accuracy >= patience_reference + args.min_delta:
+                patience_reference = val_accuracy
+                epochs_without_gain = 0
+            else:
+                epochs_without_gain += 1
+            scheduler.step()
+            message = (
+                f"Epoch {epoch}/{args.epochs} | train loss {train_loss:.3f}, acc {train_accuracy:.3f} | "
+                f"val loss {val_loss:.3f}, acc {val_accuracy:.4f} | "
+                f"patience {epochs_without_gain}/{args.patience}"
+            )
+            print(message, flush=True)
+            print(message, file=log, flush=True)
+            if epochs_without_gain >= args.patience and epoch < args.epochs:
+                print(f"Early stopping at epoch {epoch}. Best checkpoint: epoch {best_epoch}.", flush=True)
+                break
 
     epochs_completed = len(history["val_accuracy"])
     config.update(

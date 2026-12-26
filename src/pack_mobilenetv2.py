@@ -13,7 +13,9 @@ def pack_dataset(filename: str) -> None:
                   if row["split"] in ("train", "val")]
     dataset = Path("data/processed/balanced_dataset").resolve()
     with ZipFile(filename, "w") as archive:
-        for path in (manifest, Path("src/train_models.py"), Path("src/preprocessing.py")):
+        for path in (
+            manifest, Path("src/train_models.py"), Path("src/preprocessing.py"), Path("src/evaluate.py"),
+        ):
             archive.write(path)
         for image in images:
             if not image.resolve().is_relative_to(dataset) or ".." in image.parts:

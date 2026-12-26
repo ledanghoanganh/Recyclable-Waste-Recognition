@@ -140,11 +140,16 @@ python src/data_prep.py
 python src/train_models.py --model custom_cnn --split val
 python src/train_models.py --model mobilenetv2 --epochs 30 --patience 5 --min-delta 0.005 --split val
 
-# 3. Chạy demo
+# 3. Đánh giá checkpoint đã huấn luyện
+python src/evaluate.py --run-dir outputs/models/mobilenetv2
+
+# 4. Chạy demo
 streamlit run app/streamlit_app.py
 ```
 
 MobileNetV2 tải trọng số ImageNet trong lần train đầu. CLI tự đánh giá checkpoint tốt nhất và ghi kết quả vào `outputs/tables/val/mobilenetv2_metrics.json`. Xem [kết quả #8](docs/issues/W1.8-mobilenetv2.md) và [notebook Colab](notebooks/train_mobilenetv2_colab.ipynb).
+
+`evaluate.py` mặc định dùng tập `test` và ghi JSON vào `outputs/tables/<run>_metrics.json`. Thêm `--split val` để đánh giá trên validation và lưu vào `outputs/tables/val/`. Nếu run có `train.log`, lệnh vẽ lại `learning_curves.png` trong thư mục run. Dùng `--train-log` để chỉ định log ở vị trí khác.
 
 > Các lệnh trên phản ánh interface dự kiến trong [`docs/interface-contract.md`](docs/interface-contract.md). Nếu script chưa có, xem issue tương ứng trong [`docs/backlog.md`](docs/backlog.md).
 

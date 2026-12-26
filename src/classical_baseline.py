@@ -4,6 +4,7 @@ import argparse
 import csv
 import json
 import subprocess
+import sys
 from hashlib import sha256
 from pathlib import Path
 from time import perf_counter
@@ -13,13 +14,17 @@ import cv2
 import numpy as np
 from skimage.feature import hog, local_binary_pattern
 from sklearn.ensemble import RandomForestClassifier
-from sklearn.metrics import accuracy_score, classification_report, confusion_matrix
 from sklearn.pipeline import Pipeline, make_pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.svm import SVC
 
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from src.evaluate import CLASS_NAMES, evaluate_predictions  # noqa: E402
+
 MANIFEST = Path("data/processed/splits.csv")
 OUTPUT_TABLES_DIR = ROOT / "outputs/tables"
 
@@ -77,32 +82,9 @@ def build_metrics(
     ms_per_image: float,
 ) -> dict[str, Any]:
     """So sánh nhãn thật với dự đoán và trả về metrics theo schema của nhóm."""
-    # Dùng cùng thứ tự lớp cho báo cáo và ma trận nhầm lẫn.
-    report = classification_report(
-        y_true, predictions, labels=class_names, output_dict=True, zero_division=0
+    return evaluate_predictions(
+        y_true, predictions, inference_times_ms=ms_per_image, class_names=class_names,
     )
-    metrics = {
-        "n_samples": len(y_true),
-        "accuracy": accuracy_score(y_true, predictions),
-        "per_class": {
-            label: {
-                "precision": report[label]["precision"],
-                "recall": report[label]["recall"],
-                "f1": report[label]["f1-score"],
-                "support": int(report[label]["support"]),
-            }
-            for label in class_names
-        },
-        "confusion_matrix": confusion_matrix(y_true, predictions, labels=class_names).tolist(),
-        "latency_ms_per_image": ms_per_image,
-        "fps": 1000 / ms_per_image,
-    }
-    for average in ("macro", "weighted"):
-        scores = report[f"{average} avg"]
-        metrics[f"precision_{average}"] = scores["precision"]
-        metrics[f"recall_{average}"] = scores["recall"]
-        metrics[f"f1_{average}"] = scores["f1-score"]
-    return metrics
 
 
 def fit_and_predict(
@@ -165,7 +147,7 @@ def main() -> None:
     x_train = np.stack([extract_features(row["filepath"]) for row in train])
     y_train = [row["label"] for row in train]
     y_true = [row["label"] for row in evaluation]
-    class_names = ["paper", "plastic", "glass", "metal", "organic"]
+    class_names = list(CLASS_NAMES)
 
     # Pipeline học tham số chuẩn hóa của SVM từ tập train.
     models = {
