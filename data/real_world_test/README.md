@@ -60,18 +60,18 @@ data/real_world_test/images/plastic_01.jpg,plastic
 
 ## 4. Thông tin thiết bị, bối cảnh & Link lưu trữ ảnh
 
-- **Thiết bị chụp:** *(điền tên điện thoại / webcam, ví dụ: iPhone 13 / Webcam laptop)*
-- **Người thu thập & gán nhãn:** Thành viên C (`@ledanghoanganh`)
-- **Link Google Drive (chứa thư mục `images/`):** *(dán link Drive chia sẻ cho nhóm sau khi upload)*
+- **Thiết bị chụp:** *iphone 14 pro max, iquoo z10 turbo*
+- **Người thu thập & gán nhãn:**  B và C
+- **Link Google Drive (chứa thư mục `images/`):** https://drive.google.com/drive/folders/1CawQkgK25HbOJJxCYUCLLaH5HmV8sBEX?usp=sharing
 
 | Lớp | Số ảnh hiện có | Ghi chú bối cảnh / ánh sáng |
 |---|---:|---|
-| `paper` | 0 | *(cập nhật sau khi chụp)* |
-| `plastic` | 0 | *(cập nhật sau khi chụp)* |
-| `glass` | 0 | *(cập nhật sau khi chụp)* |
-| `metal` | 0 | *(cập nhật sau khi chụp)* |
-| `organic` | 0 | *(cập nhật sau khi chụp)* |
-| **Tổng** | **0** | Mục tiêu `#12`: ≥ 15 ảnh |
+| `paper` | 13 | *bình thường* |
+| `plastic` | 23 | *bình thường* |
+| `glass` | 5 | *bình thường* |
+| `metal` | 9 | *bình thường* |
+| `organic` | 8 | *bình thường* |
+| **Tổng** | **58** | Mục tiêu `#12`: ≥ 15 ảnh |
 
 ---
 
