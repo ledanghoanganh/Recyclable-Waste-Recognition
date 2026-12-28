@@ -1,0 +1,152 @@
+{
+  "split": "val",
+  "selection": "Deterministic, illustrative selection; not a random sample",
+  "method": "Grad-CAM of predicted-class pre-softmax logit; layer4[-1]; overlay aligned to padded/sharpened input",
+  "limitation": "Heatmaps are individually normalized; they do not establish causes or compare confidence across images.",
+  "examples": [
+    {
+      "filepath": "data/processed/balanced_dataset/val/paper/66bf5e3f4b_paper252.jpg",
+      "true_label": "paper",
+      "pred_label": "paper",
+      "confidence": 0.9897090792655945,
+      "selection_reason": "Highest-confidence correct example of this class",
+      "figure": "01_paper_to_paper.png",
+      "target_class": "paper",
+      "target_layer": "layer4[-1]",
+      "heatmap_min": 0.0,
+      "heatmap_max": 0.9999998807907104
+    },
+    {
+      "filepath": "data/processed/balanced_dataset/val/plastic/49e3271d46_plastic186.jpg",
+      "true_label": "plastic",
+      "pred_label": "plastic",
+      "confidence": 0.995226263999939,
+      "selection_reason": "Highest-confidence correct example of this class",
+      "figure": "02_plastic_to_plastic.png",
+      "target_class": "plastic",
+      "target_layer": "layer4[-1]",
+      "heatmap_min": 0.0,
+      "heatmap_max": 0.9999998807907104
+    },
+    {
+      "filepath": "data/processed/balanced_dataset/val/glass/0f4f9a0d3f_glass242.jpg",
+      "true_label": "glass",
+      "pred_label": "glass",
+      "confidence": 0.9857991933822632,
+      "selection_reason": "Highest-confidence correct example of this class",
+      "figure": "03_glass_to_glass.png",
+      "target_class": "glass",
+      "target_layer": "layer4[-1]",
+      "heatmap_min": 0.0,
+      "heatmap_max": 0.9999998807907104
+    },
+    {
+      "filepath": "data/processed/balanced_dataset/val/metal/502696cc20_metal377.jpg",
+      "true_label": "metal",
+      "pred_label": "metal",
+      "confidence": 0.972063422203064,
+      "selection_reason": "Highest-confidence correct example of this class",
+      "figure": "04_metal_to_metal.png",
+      "target_class": "metal",
+      "target_layer": "layer4[-1]",
+      "heatmap_min": 0.0,
+      "heatmap_max": 0.9999998807907104
+    },
+    {
+      "filepath": "data/processed/balanced_dataset/val/organic/7edeb124f4_O_13337.jpg",
+      "true_label": "organic",
+      "pred_label": "organic",
+      "confidence": 0.9997285008430481,
+      "selection_reason": "Highest-confidence correct example of this class",
+      "figure": "05_organic_to_organic.png",
+      "target_class": "organic",
+      "target_layer": "layer4[-1]",
+      "heatmap_min": 0.0,
+      "heatmap_max": 0.9999998807907104
+    },
+    {
+      "filepath": "data/processed/balanced_dataset/val/glass/8d59ec890d_glass402.jpg",
+      "true_label": "glass",
+      "pred_label": "plastic",
+      "confidence": 0.6255887746810913,
+      "selection_reason": "Priority glass/plastic confusion; ranked by confidence",
+      "figure": "06_glass_to_plastic.png",
+      "target_class": "plastic",
+      "target_layer": "layer4[-1]",
+      "heatmap_min": 0.0,
+      "heatmap_max": 0.9999998807907104
+    },
+    {
+      "filepath": "data/processed/balanced_dataset/val/glass/fcd984445e_glass350.jpg",
+      "true_label": "glass",
+      "pred_label": "plastic",
+      "confidence": 0.6092426776885986,
+      "selection_reason": "Priority glass/plastic confusion; ranked by confidence",
+      "figure": "07_glass_to_plastic.png",
+      "target_class": "plastic",
+      "target_layer": "layer4[-1]",
+      "heatmap_min": 0.0,
+      "heatmap_max": 0.9999998807907104
+    },
+    {
+      "filepath": "data/processed/balanced_dataset/val/glass/b952e7e61d_glass254.jpg",
+      "true_label": "glass",
+      "pred_label": "plastic",
+      "confidence": 0.5166947245597839,
+      "selection_reason": "Priority glass/plastic confusion; ranked by confidence",
+      "figure": "08_glass_to_plastic.png",
+      "target_class": "plastic",
+      "target_layer": "layer4[-1]",
+      "heatmap_min": 0.0,
+      "heatmap_max": 0.9999998807907104
+    },
+    {
+      "filepath": "data/processed/balanced_dataset/val/plastic/1c90422ef0_plastic385.jpg",
+      "true_label": "plastic",
+      "pred_label": "glass",
+      "confidence": 0.5560516715049744,
+      "selection_reason": "Priority glass/plastic confusion; ranked by confidence",
+      "figure": "09_plastic_to_glass.png",
+      "target_class": "glass",
+      "target_layer": "layer4[-1]",
+      "heatmap_min": 0.0,
+      "heatmap_max": 0.9999998807907104
+    },
+    {
+      "filepath": "data/processed/balanced_dataset/val/metal/ce74ba70c1_metal30.jpg",
+      "true_label": "metal",
+      "pred_label": "glass",
+      "confidence": 0.6750502586364746,
+      "selection_reason": "Highest-confidence example of another confusion pair",
+      "figure": "10_metal_to_glass.png",
+      "target_class": "glass",
+      "target_layer": "layer4[-1]",
+      "heatmap_min": 0.0,
+      "heatmap_max": 0.9999998807907104
+    },
+    {
+      "filepath": "data/processed/balanced_dataset/val/organic/5756db3cf3_O_13312.jpg",
+      "true_label": "organic",
+      "pred_label": "paper",
+      "confidence": 0.6123135685920715,
+      "selection_reason": "Highest-confidence example of another confusion pair",
+      "figure": "11_organic_to_paper.png",
+      "target_class": "paper",
+      "target_layer": "layer4[-1]",
+      "heatmap_min": 0.0,
+      "heatmap_max": 0.9999998807907104
+    },
+    {
+      "filepath": "data/processed/balanced_dataset/val/paper/3ba27a6d61_paper247.jpg",
+      "true_label": "paper",
+      "pred_label": "organic",
+      "confidence": 0.6044867038726807,
+      "selection_reason": "Highest-confidence example of another confusion pair",
+      "figure": "12_paper_to_organic.png",
+      "target_class": "organic",
+      "target_layer": "layer4[-1]",
+      "heatmap_min": 0.0,
+      "heatmap_max": 0.9999998807907104
+    }
+  ]
+}
