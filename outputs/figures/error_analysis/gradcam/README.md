@@ -26,22 +26,52 @@ chuẩn hóa riêng về [0, 1]; không so sánh mức đỏ giữa các ảnh n
 Độ phân giải đặc trưng cuối thấp nên vùng màu có thể lan sang nền/padding.
 Heatmap không chứng minh quan hệ nhân quả hay giải thích đầy đủ quyết định.
 
-## Quan sát ban đầu
+## Vì sao mô hình nhận diện sai? — Phân tích từ ảnh
 
-- #06–#08 (glass → plastic): vùng nóng xuất hiện trên các phần cục bộ của vật
-  thể như thân, miệng và vùng nhãn; không phủ đều toàn bộ vật thể. Hình dáng,
-  độ trong và phản sáng là các giả thuyết cần kiểm tra thêm.
-- #09 (plastic → glass): vùng nóng tập trung trên vật thể nhỏ trong ảnh, trong
-  khi phần lớn nền có giá trị thấp hơn. Chưa đủ căn cứ quy lỗi cho nền.
-- #10 (metal → glass): vùng nóng nằm dọc thân vật thể hình trụ. Dáng hình trụ
-  và bề mặt phản sáng có thể là yếu tố gây nhầm, cần kiểm chứng thêm.
-- **Cần kiểm tra nhãn #05 và #11**: nhãn hiện tại là `organic`, nhưng ảnh nhìn
-  giống bìa sách/trang in có hình hạt, đậu và chữ. #12 có nhãn `paper` cũng chứa
-  hình món ăn trên trang bìa. Có thể tồn tại sự nhập nhằng giữa vật liệu thật
-  và nội dung được in trong ảnh. Chưa sửa nhãn; cần đối chiếu nguồn dữ liệu.
+Các giải thích dưới đây đối chiếu đặc điểm nhìn thấy trong ảnh gốc với vùng
+Grad-CAM của lớp dự đoán. Đây là những nguyên nhân có thể gây nhầm phù hợp với
+ảnh, chưa phải kết luận nhân quả đã được kiểm chứng.
 
-Các quan sát trên không đủ để kết luận riêng ảnh hưởng của ánh sáng/góc chụp;
-cần thử nghiệm có kiểm soát nếu muốn khẳng định các nguyên nhân đó.
+- [#06 (glass → plastic, 62,6%)](06_glass_to_plastic.png): thân vật trong suốt,
+  có nhãn dán và nhiều vệt phản sáng, tương tự một chai nhựa trong. Vùng nóng
+  tập trung trên thân ngay dưới nhãn, còn phần viền dày phía trên ít nổi bật
+  hơn. Mô hình có thể dựa vào bề mặt thân giống nhựa và bỏ sót dấu hiệu ở viền
+  giúp phân biệt thủy tinh.
+- [#07 (glass → plastic, 60,9%)](07_glass_to_plastic.png): thân vật xám nhạt,
+  trơn và mờ, gần màu nền; vật nằm chéo và bị cắt khỏi khung hình một phần.
+  Những đặc điểm này làm khó quan sát toàn bộ hình dáng và độ dày của vật.
+  Vùng nóng nằm gần mép cong phía trên bên phải, một hình dạng cũng thường gặp
+  ở hộp hoặc cốc nhựa. Vì vậy, hình dáng cục bộ giống nhựa là một cách lý giải
+  cho dự đoán sai.
+- [#08 (glass → plastic, 51,7%)](08_glass_to_plastic.png): chai nằm ngang sát
+  đáy ảnh, trong khi nền trống chiếm phần lớn khung hình. Vùng nóng tập trung
+  bên phải thân chai, gần đường viền và các vệt phản sáng. Thân trong suốt và
+  phản sáng có thể giống chai nhựa; vùng cổ và miệng chai ít nổi bật hơn nên
+  mô hình có thể chưa tận dụng được hình dáng tổng thể để phân biệt vật liệu.
+- [#09 (plastic → glass, 55,6%)](09_plastic_to_glass.png): vật có thân trong
+  suốt, vành cong và dải sáng chạy ngang, đều là các dấu hiệu cũng có thể gặp
+  ở cốc thủy tinh. Vùng nóng nằm trên thân gần dải sáng và mép phải, phù hợp
+  với khả năng mô hình nhầm các dấu hiệu quang học này với thủy tinh.
+- [#10 (metal → glass, 67,5%)](10_metal_to_glass.png): vật kim loại có dạng
+  hình trụ và bề mặt sáng với nhiều đường ngang. Vùng nóng nằm dọc thân, mạnh
+  ở phần trên và gần đáy. Hình trụ và các vệt sáng cũng xuất hiện ở đồ đựng
+  bằng thủy tinh, nên mô hình có thể nhầm khi dựa vào các đặc điểm chung này
+  thay vì phân biệt bề mặt kim loại với độ trong của thủy tinh.
+- [#11 (organic → paper, 61,2%)](11_organic_to_paper.png): ảnh có các ô hạt,
+  đậu xếp thành lưới và nhiều dòng chữ lớn chạy ngang, tạo bố cục giống một
+  trang in. Vùng nóng nằm phía phải, phủ cả ô hạt và phần chữ gần đó. Bố cục
+  ô chữ nhật kết hợp chữ in có thể khiến mô hình chọn giấy, thay vì nhận ra
+  nội dung hạt, đậu gắn với lớp hữu cơ. Heatmap không tách được đóng góp riêng
+  của chữ và hạt trong vùng này.
+- [#12 (paper → organic, 60,4%)](12_paper_to_organic.png): hình pizza chiếm
+  phần lớn mặt hộp giấy. Vùng nóng tập trung rõ trên hình pizza, trong khi
+  chữ và mép hộp ít nổi bật hơn. Đây là dấu hiệu cho thấy mô hình có thể dựa
+  vào hình thức ăn in trên hộp để chọn hữu cơ, thay vì dựa vào hình dáng và
+  vật liệu của hộp để chọn giấy.
+
+Các lỗi trên gợi ý hai kiểu nhầm lẫn: dựa vào hình dáng và phản sáng chung
+giữa các vật liệu (#06–#10), hoặc dựa vào nội dung hình ảnh và bố cục in thay
+vì vật liệu của vật thể (#11–#12).
 
 ## Chạy lại từ thư mục gốc repo
 
