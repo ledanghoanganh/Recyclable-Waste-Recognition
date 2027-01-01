@@ -18,8 +18,8 @@ IMAGE_SIZE: tuple[int, int] = (224, 224)
 CLAHE_CLIP_LIMIT: float = 2.0
 CLAHE_TILE_GRID_SIZE: tuple[int, int] = (8, 8)
 
-CURR_DIR = pathlib.Path(__file__).parent
-MODEL_PATH = CURR_DIR / "best_model.pth"
+PROJECT_DIR = pathlib(__file__).parents[2]
+MODEL_PATH = PROJECT_DIR / "outputs" / "models" / "resnet50" / "best_model.pth"
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 _MODEL_CACHE: nn.Module | None = None
 _PREPROCESS = transforms.Compose([

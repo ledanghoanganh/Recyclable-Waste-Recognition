@@ -1,17 +1,28 @@
 """Reproduce the glass validation checks in W2.4 with python -m src.analyze_glass_errors."""
 
 import csv
+import sys
 from pathlib import Path
 
 import torch
 from matplotlib.figure import Figure
 from PIL import Image, ImageEnhance
 
-from src.error_analysis import (
-    DEFAULT_FIGURES_DIR, DEFAULT_MODEL_DIR, DEFAULT_PREDICTIONS_PATH, DEFAULT_TABLES_DIR,
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from src.config import CLASS_NAMES, MANIFEST_PATH  # noqa: E402
+from src.error_analysis import (  # noqa: E402
+    DEFAULT_FIGURES_DIR,
+    DEFAULT_MODEL_DIR,
+    DEFAULT_PREDICTIONS_PATH,
+    DEFAULT_TABLES_DIR,
 )
-from src.preprocessing import preprocess_image
-from src.train_models import CLASS_NAMES, MANIFEST, ROOT, image_tensor, load_model
+from src.preprocessing import preprocess_image  # noqa: E402
+from src.train_models import load_model  # noqa: E402
+from src.utils.data import image_tensor  # noqa: E402
+from src.utils.io import load_splits  # noqa: E402
 
 OUTPUT = DEFAULT_TABLES_DIR / "glass_validation_checks.csv"
 FIGURE = DEFAULT_FIGURES_DIR / "glass350_rotation.png"
@@ -74,9 +85,10 @@ def plot_rotation(results: list[dict]) -> None:
 
 @torch.inference_mode()
 def main() -> None:
-    with MANIFEST.open(encoding="utf-8-sig", newline="") as handle:
-        paths = [r["filepath"] for r in csv.DictReader(handle)
-                 if r["split"] == "val" and r["label"] == "glass"]
+    paths = [
+        r["filepath"] for r in load_splits(MANIFEST_PATH, split="val")
+        if r["label"] == "glass"
+    ]
     with DEFAULT_PREDICTIONS_PATH.open(encoding="utf-8-sig", newline="") as handle:
         reference = {r["filepath"]: r for r in csv.DictReader(handle) if r["true_label"] == "glass"}
     if not paths or set(paths) != set(reference):

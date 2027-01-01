@@ -13,25 +13,40 @@ import csv
 import hashlib
 import random
 import shutil
+import sys
 import zipfile
 from collections import Counter
 from pathlib import Path, PurePosixPath
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from src.config import (  # noqa: E402
+    BALANCED_DATASET_DIR,
+    CLASS_NAMES,
+    DEDUP_PRIORITY_CLASSES,
+    FIGURES_DIR,
+    IMAGE_EXTENSIONS,
+    MANIFEST_PATH,
+    RAW_DIR,
+    SAMPLES_PER_CLASS,
+    SEED,
+    TRASHNET_DIR,
+)
 
 try:
     from PIL import Image, UnidentifiedImageError
 except ImportError as exc:  # pragma: no cover
     raise SystemExit("Missing Pillow. Install it with: pip install pillow") from exc
 
-ROOT = Path(__file__).resolve().parents[1]
-RAW_ROOT = ROOT / "data" / "raw"
-TRASHNET_ROOT = RAW_ROOT / "Garbage classification" / "Garbage classification"
-OUTPUT_ROOT = ROOT / "data" / "processed" / "balanced_dataset"
-MANIFEST = ROOT / "data" / "processed" / "splits.csv"
-FIGURE = ROOT / "outputs" / "figures" / "class_dist.png"
-# Prefer the class with no source surplus when identical files have conflicting labels.
-CLASSES = ("metal", "paper", "plastic", "glass", "organic")
-EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff"}
-SEED = 42
+RAW_ROOT = RAW_DIR
+TRASHNET_ROOT = TRASHNET_DIR
+OUTPUT_ROOT = BALANCED_DATASET_DIR
+MANIFEST = MANIFEST_PATH
+FIGURE = FIGURES_DIR / "class_dist.png"
+CLASSES = DEDUP_PRIORITY_CLASSES
+EXTENSIONS = IMAGE_EXTENSIONS
 
 
 def extract_trashnet_branch(archive: Path, destination: Path) -> int:
@@ -113,7 +128,7 @@ def build_distribution(records: list[dict[str, str]]) -> None:
         import matplotlib.pyplot as plt
     except ImportError as exc:
         raise SystemExit("Missing matplotlib. Install it with: pip install matplotlib") from exc
-    labels = ["paper", "plastic", "glass", "metal", "organic"]
+    labels = list(CLASS_NAMES)
     splits = ["train", "val", "test"]
     counts = Counter((row["split"], row["label"]) for row in records)
     fig, ax = plt.subplots(figsize=(9, 5))
@@ -152,9 +167,9 @@ def main() -> int:
         print(f"Extracted {extracted} images from one TrashNet branch.")
 
     sources, corrupt, duplicates = load_unique_sources()
-    short = {label: len(sources[label]) for label in CLASSES if len(sources[label]) < 410}
+    short = {label: len(sources[label]) for label in CLASSES if len(sources[label]) < SAMPLES_PER_CLASS}
     if short:
-        raise SystemExit(f"Need at least 410 unique readable images per class; insufficient: {short}")
+        raise SystemExit(f"Need at least {SAMPLES_PER_CLASS} unique readable images per class; insufficient: {short}")
 
     rng = random.Random(SEED)
     records: list[dict[str, str]] = []
@@ -162,7 +177,7 @@ def main() -> int:
     if OUTPUT_ROOT.exists():
         shutil.rmtree(OUTPUT_ROOT)
     for label in CLASSES:
-        chosen = rng.sample(sources[label], 410)
+        chosen = rng.sample(sources[label], SAMPLES_PER_CLASS)
         rng.shuffle(chosen)
         partitions = (("train", chosen[:287]), ("val", chosen[287:348]), ("test", chosen[348:]))
         for split, images in partitions:

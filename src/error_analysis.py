@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import json
 import sys
 from pathlib import Path
 
@@ -12,27 +11,30 @@ import torch
 import numpy as np
 from PIL import Image
 from matplotlib.figure import Figure
-from sklearn.metrics import ConfusionMatrixDisplay, confusion_matrix
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_MODEL_DIR = ROOT / "outputs" / "models" / "resnet50"
-DEFAULT_TABLES_DIR = ROOT / "outputs" / "tables" / "error_analysis"
-DEFAULT_FIGURES_DIR = ROOT / "outputs" / "figures" / "error_analysis"
-DEFAULT_PREDICTIONS_PATH = DEFAULT_TABLES_DIR / "val_predictions.csv"
-DEFAULT_CONFUSION_MATRIX_PATH = DEFAULT_FIGURES_DIR / "val_confusion_matrix.png"
-DEFAULT_GRADCAM_DIR = DEFAULT_FIGURES_DIR / "gradcam"
-
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from src.train_models import (  # noqa: E402
+from src.config import (  # noqa: E402
     CLASS_NAMES,
-    MANIFEST,
-    load_model,
-    predict_with_intermediates,
-    image_tensor,
+    ERROR_ANALYSIS_FIGURES_DIR,
+    ERROR_ANALYSIS_TABLES_DIR,
+    MANIFEST_PATH,
+    MODELS_DIR,
 )
 from src.preprocessing import preprocess_for_display  # noqa: E402
+from src.train_models import load_model, predict_with_intermediates  # noqa: E402
+from src.utils.data import image_tensor  # noqa: E402
+from src.utils.io import load_splits, read_json, write_json  # noqa: E402
+from src.utils.metrics import save_confusion_matrix  # noqa: E402
+
+DEFAULT_MODEL_DIR = MODELS_DIR / "resnet50"
+DEFAULT_TABLES_DIR = ERROR_ANALYSIS_TABLES_DIR
+DEFAULT_FIGURES_DIR = ERROR_ANALYSIS_FIGURES_DIR
+DEFAULT_PREDICTIONS_PATH = DEFAULT_TABLES_DIR / "val_predictions.csv"
+DEFAULT_CONFUSION_MATRIX_PATH = DEFAULT_FIGURES_DIR / "val_confusion_matrix.png"
+DEFAULT_GRADCAM_DIR = DEFAULT_FIGURES_DIR / "gradcam"
 
 
 def select_examples(results: list[dict]) -> list[dict]:
@@ -143,41 +145,12 @@ def save_gradcam_examples(
             print(f"Grad-CAM {number}/{len(selected)}: {filename}", flush=True)
     overview.suptitle("ResNet50 validation: Grad-CAM for predicted class (individually normalized)")
     overview.savefig(output_dir / "overview.png", dpi=180)
-    (output_dir / "examples.json").write_text(json.dumps({
+    write_json(output_dir / "examples.json", {
         "split": "val", "selection": selection_description,
         "method": "Grad-CAM of predicted-class pre-softmax logit; layer4[-1]; overlay aligned to padded/sharpened input",
         "limitation": "Heatmaps are individually normalized; they do not establish causes or compare confidence across images.",
         "examples": metadata,
-    }, indent=2) + "\n", encoding="utf-8")
-
-
-def save_confusion_matrix(results: list[dict], figure_path: Path, table_path: Path) -> list[list[int]]:
-    """Save counts with true labels on rows and predicted labels on columns."""
-    if not results:
-        raise ValueError("Cannot plot an empty prediction table.")
-    for row in results:
-        if row["true_label"] not in CLASS_NAMES or row["pred_label"] not in CLASS_NAMES:
-            raise ValueError("Prediction table contains an unknown class.")
-    matrix = confusion_matrix(
-        [row["true_label"] for row in results],
-        [row["pred_label"] for row in results],
-        labels=list(CLASS_NAMES),
-    )
-    figure = Figure(figsize=(8, 7), layout="constrained")
-    axes = figure.subplots()
-    ConfusionMatrixDisplay(matrix, display_labels=CLASS_NAMES).plot(
-        ax=axes, cmap="Blues", values_format="d", colorbar=False,
-    )
-    axes.set_title("Validation confusion matrix")
-    figure_path.parent.mkdir(parents=True, exist_ok=True)
-    figure.savefig(figure_path, dpi=300)
-    table_path.parent.mkdir(parents=True, exist_ok=True)
-    with table_path.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.writer(handle)
-        writer.writerow(["true_label / predicted_label", *CLASS_NAMES])
-        for label, counts in zip(CLASS_NAMES, matrix.tolist()):
-            writer.writerow([label, *counts])
-    return matrix.tolist()
+    })
 
 
 def main() -> None:
@@ -198,11 +171,10 @@ def main() -> None:
     if args.gradcam_pair:
         gradcam_dir = gradcam_dir / ("_".join(args.gradcam_pair))
 
-    class_names = json.loads((args.model_dir / "class_names.json").read_text(encoding="utf-8"))
+    class_names = read_json(args.model_dir / "class_names.json")
     if class_names != list(CLASS_NAMES):
         raise ValueError("Checkpoint class order does not match the prediction pipeline.")
-    with MANIFEST.open(encoding="utf-8-sig", newline="") as handle:
-        rows = [row for row in csv.DictReader(handle) if row["split"] == "val"]
+    rows = load_splits(MANIFEST_PATH, split="val")
     if not rows:
         raise ValueError("No validation images found in splits.csv.")
 
