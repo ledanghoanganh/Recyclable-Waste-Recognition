@@ -3,12 +3,8 @@
 from __future__ import annotations
 
 import argparse
-import csv
 import json
-import random
-import subprocess
 import sys
-from hashlib import sha256
 from pathlib import Path
 from time import perf_counter
 from typing import Any
@@ -17,9 +13,8 @@ import numpy as np
 import torch
 from matplotlib.figure import Figure
 from PIL import Image
-from sklearn.metrics import accuracy_score, classification_report, confusion_matrix
 from torch import Tensor, nn
-from torch.utils.data import DataLoader, Dataset
+from torch.utils.data import DataLoader
 from torchvision.models import (
     MobileNet_V2_Weights, MobileNetV2, ResNet, ResNet50_Weights, mobilenet_v2, resnet50,
 )
@@ -28,47 +23,28 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from src.preprocessing import (  # noqa: E402
+from src.config import (  # noqa: E402
+    AUGMENTATION_CONFIG,
+    CLASS_NAMES,
     IMAGE_SIZE,
     IMAGENET_MEAN,
     IMAGENET_STD,
-    get_train_augmentation,
-    preprocess_for_display,
-    preprocess_image,
+    MANIFEST_PATH,
+    MODELS_DIR,
+    SEED,
+    TABLES_DIR,
+    TRAIN_CONFIG,
 )
+from src.preprocessing import preprocess_for_display  # noqa: E402
+from src.utils.data import WasteDataset, image_tensor  # noqa: E402
+from src.utils.io import dataset_version, load_splits, read_json, write_json  # noqa: E402
+from src.utils.metrics import compute_classification_metrics, save_metrics  # noqa: E402
+from src.utils.reproducibility import seed_everything  # noqa: E402
 
-MANIFEST = ROOT / "data" / "processed" / "splits.csv"
-MODELS_DIR = ROOT / "outputs" / "models"
+MANIFEST = MANIFEST_PATH
 MOBILE_WEIGHTS = MobileNet_V2_Weights.IMAGENET1K_V2
 RESNET_WEIGHTS = ResNet50_Weights.IMAGENET1K_V2
 TRANSFER_WEIGHTS = {"mobilenetv2": MOBILE_WEIGHTS, "resnet50": RESNET_WEIGHTS}
-TABLES_DIR = ROOT / "outputs" / "tables"
-CLASS_NAMES = ("paper", "plastic", "glass", "metal", "organic")
-SEED = 42
-
-
-def image_tensor(normalized: np.ndarray) -> Tensor:
-    """Đổi ảnh HWC đã chuẩn hóa thành tensor CHW cho PyTorch."""
-    return torch.from_numpy(normalized).permute(2, 0, 1)
-
-
-class WasteDataset(Dataset[tuple[Tensor, int]]):
-    """Đọc ảnh và nhãn từ một tập đã chia trong splits.csv."""
-
-    def __init__(self, rows: list[dict[str, str]], *, training: bool = False) -> None:
-        self.samples = [(ROOT / row["filepath"], CLASS_NAMES.index(row["label"])) for row in rows]
-        self.augment = get_train_augmentation() if training else None
-
-    def __len__(self) -> int:
-        return len(self.samples)
-
-    def __getitem__(self, index: int) -> tuple[Tensor, int]:
-        path, label = self.samples[index]
-        with Image.open(path) as image:
-            if self.augment is not None:
-                sharpened = preprocess_for_display(image)["sharpened"]
-                return self.augment(Image.fromarray(sharpened)), label
-            return image_tensor(preprocess_image(image)), label
 
 
 class CustomCNN(nn.Module):
@@ -153,24 +129,6 @@ def run_epoch(
     return total_loss / samples, correct / samples
 
 
-def dataset_version() -> str:
-    """Dùng commit nếu splits.csv khớp Git, dùng SHA-256 cho gói ZIP trên Colab."""
-    if not (ROOT / ".git").exists():
-        return "sha256:" + sha256(MANIFEST.read_bytes()).hexdigest()
-    try:
-        path = MANIFEST.relative_to(ROOT).as_posix()
-        commit = subprocess.check_output(
-            ["git", "log", "-1", "--format=%H", "--", path], cwd=ROOT, text=True
-        ).strip()
-        if commit and subprocess.run(
-            ["git", "diff", "--quiet", commit, "--", path], cwd=ROOT
-        ).returncode == 0:
-            return commit
-    except (OSError, subprocess.CalledProcessError):
-        pass
-    return "sha256:" + sha256(MANIFEST.read_bytes()).hexdigest()
-
-
 @torch.inference_mode()
 def evaluate(model: nn.Module, dataset: WasteDataset, device: torch.device) -> dict[str, Any]:
     """Đánh giá từng ảnh và tính latency gồm đọc ảnh, tiền xử lý và dự đoán."""
@@ -183,39 +141,9 @@ def evaluate(model: nn.Module, dataset: WasteDataset, device: torch.device) -> d
         predictions.append(model(image.unsqueeze(0).to(device)).argmax(dim=1).item())
         truth.append(label)
     latency = 1000 * (perf_counter() - start) / len(dataset)
-
-    labels = list(range(len(CLASS_NAMES)))
-    report = classification_report(
-        truth, predictions, labels=labels, target_names=CLASS_NAMES,
-        output_dict=True, zero_division=0,
+    return compute_classification_metrics(
+        truth, predictions, class_names=CLASS_NAMES, latency_ms_per_image=latency,
     )
-    metrics: dict[str, Any] = {
-        "n_samples": len(dataset),
-        "accuracy": accuracy_score(truth, predictions),
-        "per_class": {
-            label: {
-                "precision": report[label]["precision"],
-                "recall": report[label]["recall"],
-                "f1": report[label]["f1-score"],
-                "support": int(report[label]["support"]),
-            }
-            for label in CLASS_NAMES
-        },
-        "confusion_matrix": confusion_matrix(truth, predictions, labels=labels).tolist(),
-        "latency_ms_per_image": latency,
-        "fps": 1000 / latency,
-    }
-    for average in ("macro", "weighted"):
-        scores = report[f"{average} avg"]
-        metrics[f"precision_{average}"] = scores["precision"]
-        metrics[f"recall_{average}"] = scores["recall"]
-        metrics[f"f1_{average}"] = scores["f1-score"]
-    return metrics
-
-
-def write_json(path: Path, data: dict[str, Any] | tuple[str, ...]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
 
 def plot_history(history: dict[str, list[float]], output_path: Path) -> None:
@@ -236,7 +164,7 @@ def load_model(run_dir: str | Path, device: str | torch.device = "cpu") -> nn.Mo
     """Đọc checkpoint và nạp mô hình để dùng cho suy luận."""
     global _inference_model
     config_path = Path(run_dir) / "config.json"
-    config = json.loads(config_path.read_text(encoding="utf-8")) if config_path.exists() else {}
+    config = read_json(config_path) if config_path.exists() else {}
     model = build_model(config.get("backbone", "custom_cnn")).to(device)
     weights = torch.load(Path(run_dir) / "best_model.pth", map_location=device, weights_only=True)
     model.load_state_dict(weights)
@@ -271,15 +199,15 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", choices=("custom_cnn", *TRANSFER_WEIGHTS), default="custom_cnn")
     parser.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
-    parser.add_argument("--epochs", type=int, default=10)
-    parser.add_argument("--batch-size", type=int, default=32)
-    parser.add_argument("--lr", type=float, default=0.001)
+    parser.add_argument("--epochs", type=int, default=TRAIN_CONFIG["epochs"])
+    parser.add_argument("--batch-size", type=int, default=TRAIN_CONFIG["batch_size"])
+    parser.add_argument("--lr", type=float, default=TRAIN_CONFIG["lr"])
     parser.add_argument(
-        "--patience", type=int, default=5,
+        "--patience", type=int, default=TRAIN_CONFIG["patience"],
         help="Epochs to wait for a significant validation gain",
     )
     parser.add_argument(
-        "--min-delta", type=float, default=0.005,
+        "--min-delta", type=float, default=TRAIN_CONFIG["min_delta"],
         help="Minimum gain in validation accuracy on the 0-1 scale",
     )
     parser.add_argument("--split", choices=("val", "test"),
@@ -302,11 +230,8 @@ def main() -> None:
     else:
         print("Device: CPU", flush=True)
 
-    random.seed(SEED)
-    np.random.seed(SEED)
-    torch.manual_seed(SEED)
-    with MANIFEST.open(encoding="utf-8-sig", newline="") as file:
-        rows = list(csv.DictReader(file))
+    seed_everything(SEED)
+    rows = load_splits(MANIFEST)
     split_rows = {
         split: [row for row in rows if row["split"] == split]
         for split in {"train", "val", args.split}
@@ -326,7 +251,10 @@ def main() -> None:
     criterion = nn.CrossEntropyLoss()
     optimizer_cls = torch.optim.AdamW if transfer else torch.optim.Adam
     optimizer = optimizer_cls((p for p in model.parameters() if p.requires_grad), lr=args.lr)
-    scheduler = torch.optim.lr_scheduler.StepLR(optimizer, step_size=5, gamma=0.5)
+    sched_cfg = TRAIN_CONFIG["scheduler"]
+    scheduler = torch.optim.lr_scheduler.StepLR(
+        optimizer, step_size=sched_cfg["step_size"], gamma=sched_cfg["gamma"],
+    )
     config = {
         "backbone": args.model,
         "epochs": args.epochs,
@@ -336,17 +264,17 @@ def main() -> None:
         "weights": weights.name if weights is not None else None,
         "frozen_backbone": transfer,
         "learning_rate": args.lr,
-        "scheduler": {"name": "StepLR", "step_size": 5, "gamma": 0.5},
+        "scheduler": sched_cfg,
         "early_stopping": {
             "monitor": "val_accuracy", "patience": args.patience, "min_delta": args.min_delta,
         },
-        "augmentation": ["horizontal_flip", "rotation_20", "color_jitter", "random_resized_crop"],
+        "augmentation": AUGMENTATION_CONFIG["names"],
         "input_size": IMAGE_SIZE,
         "normalization": {"mean": IMAGENET_MEAN.tolist(), "std": IMAGENET_STD.tolist()},
         "preprocessing": {"resize": "lanczos_padding", "sharpen": True},
         "seed": SEED,
         "device": device.type,
-        "dataset_version": dataset_version(),
+        "dataset_version": dataset_version(MANIFEST),
     }
     write_json(run_dir / "config.json", config)
     write_json(run_dir / "class_names.json", CLASS_NAMES)
@@ -409,8 +337,7 @@ def main() -> None:
         **evaluate(best_model, evaluation, device),
     }
     write_json(run_dir / "metrics.json", metrics)
-    tables = TABLES_DIR / "val" if args.split == "val" else TABLES_DIR
-    write_json(tables / f"{args.model}_metrics.json", metrics)
+    save_metrics(metrics, TABLES_DIR)
     plot_history(history, run_dir / "learning_curves.png")
     print(f"{args.split} accuracy {metrics['accuracy']:.3f} | macro F1 {metrics['f1_macro']:.3f}")
 

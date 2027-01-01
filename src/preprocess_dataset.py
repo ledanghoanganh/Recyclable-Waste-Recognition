@@ -23,14 +23,22 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from src.config import (  # noqa: E402
+    MANIFEST_PATH,
+    PREPROCESSED_DIR,
+    PREPROCESSING_FIGURES_DIR,
+    ROOT,
+    SEED,
+)
 from src.preprocessing import preprocess_image, save_preprocessing_figure  # noqa: E402
+from src.utils.io import load_splits  # noqa: E402
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--manifest", type=Path, default=ROOT / "data/processed/splits.csv")
-    parser.add_argument("--output-dir", type=Path, default=ROOT / "data/processed/preprocessed")
-    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--manifest", type=Path, default=MANIFEST_PATH)
+    parser.add_argument("--output-dir", type=Path, default=PREPROCESSED_DIR)
+    parser.add_argument("--seed", type=int, default=SEED)
     args = parser.parse_args()
 
     manifest = args.manifest if args.manifest.is_absolute() else ROOT / args.manifest
@@ -38,13 +46,9 @@ def main() -> int:
     if not manifest.is_file():
         parser.error(f"Manifest not found: {manifest}")
 
-    with manifest.open("r", newline="", encoding="utf-8-sig") as stream:
-        rows = list(csv.DictReader(stream))
-    required = {"filepath", "label", "split"}
-    if not rows or not required.issubset(rows[0]):
-        parser.error("Manifest must contain filepath,label,split and at least one row")
+    rows = load_splits(manifest)
 
-    figure_dir = ROOT / "outputs" / "figures" / "preprocessing"
+    figure_dir = PREPROCESSING_FIGURES_DIR
     rng = random.Random(args.seed)
     output_manifest = output_dir / "splits.csv"
     output_manifest.parent.mkdir(parents=True, exist_ok=True)

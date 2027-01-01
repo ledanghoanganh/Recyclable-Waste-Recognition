@@ -5,17 +5,26 @@ Denoising and CLAHE are intentionally excluded from this pipeline.
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import cv2
 import numpy as np
 from PIL import Image, ImageFilter
 
-IMAGE_SIZE = (224, 224)  # width, height
-PAD_COLOR = (0, 0, 0)
-IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
-IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
-SHARPEN_PARAMS = (1, 50, 3)  # radius, percent, threshold: light
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from src.config import (  # noqa: E402
+    AUGMENTATION_CONFIG,
+    CANNY_THRESHOLDS,
+    IMAGENET_MEAN,
+    IMAGENET_STD,
+    IMAGE_SIZE,
+    PAD_COLOR,
+    SHARPEN_PARAMS,
+)
 
 
 def _to_rgb_uint8(image: Image.Image | np.ndarray) -> np.ndarray:
@@ -68,7 +77,7 @@ def _pipeline_stages(image: Image.Image | np.ndarray) -> dict[str, np.ndarray]:
     sharpened = _sharpen(resized)
     normalized = _normalize(sharpened)
     gray = cv2.cvtColor(sharpened, cv2.COLOR_RGB2GRAY)
-    canny = cv2.Canny(gray, threshold1=100, threshold2=200)
+    canny = cv2.Canny(gray, threshold1=CANNY_THRESHOLDS[0], threshold2=CANNY_THRESHOLDS[1])
     return {
         "original": original,
         "resized": resized,
@@ -96,11 +105,12 @@ def get_train_augmentation():
     """
     from torchvision import transforms
 
+    jitter = AUGMENTATION_CONFIG["color_jitter"]
     return transforms.Compose([
         transforms.RandomHorizontalFlip(),
-        transforms.RandomRotation(20),
-        transforms.ColorJitter(brightness=0.2, contrast=0.2, saturation=0.2, hue=0.05),
-        transforms.RandomResizedCrop(224),
+        transforms.RandomRotation(AUGMENTATION_CONFIG["rotation_degrees"]),
+        transforms.ColorJitter(**jitter),
+        transforms.RandomResizedCrop(AUGMENTATION_CONFIG["random_resized_crop_size"]),
         transforms.ToTensor(),
         transforms.Normalize(mean=IMAGENET_MEAN.tolist(), std=IMAGENET_STD.tolist()),
     ])
