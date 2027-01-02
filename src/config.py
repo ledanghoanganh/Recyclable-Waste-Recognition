@@ -78,3 +78,20 @@ TTA_CONFIG: dict[str, Any] = {
     "use_crop_flip": True,
     "batch_size": 30,
 }
+
+IMPROVED_CONFIG: dict[str, Any] = {
+    "run_name": "resnet50_improved",
+    "stage1_epochs": 5,
+    "stage2_epochs": 15,
+    "batch_size": 32,
+    "stage1_lr": 1e-3,
+    "backbone_lr": 1e-4,
+    "head_lr": 3e-4,
+    "weight_decay": 1e-2,
+    "eta_min": 1e-6,
+    "label_smoothing": 0.1,
+    "patience": 5,
+    "min_delta": 0.005,
+    "unfreeze_layer": "layer4",
+    "use_tta": True,
+}
