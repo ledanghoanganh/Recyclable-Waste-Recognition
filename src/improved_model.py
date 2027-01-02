@@ -11,17 +11,15 @@ from typing import Any
 import cv2
 import numpy as np
 import torch
-from matplotlib.figure import Figure
 from PIL import Image
-from torch import Tensor, nn
+from torch import nn
 from torch.utils.data import DataLoader
-from torchvision.models import ResNet50_Weights, resnet50
+from torchvision.models import ResNet50_Weights
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from src.ablation_test import predict_with_tta  # noqa: E402
 from src.config import (  # noqa: E402
     AUGMENTATION_CONFIG,
     CLASS_NAMES,
@@ -35,21 +33,28 @@ from src.config import (  # noqa: E402
     TABLES_DIR,
 )
 from src.preprocessing import preprocess_for_display  # noqa: E402
-from src.utils.data import WasteDataset, image_tensor  # noqa: E402
-from src.utils.io import dataset_version, load_splits, write_json  # noqa: E402
-from src.utils.metrics import compute_classification_metrics, save_metrics  # noqa: E402
+from src.train_models import build_model  # noqa: E402
+from src.utils.data import WasteDataset, create_dataloader, image_tensor, load_split_datasets  # noqa: E402
+from src.utils.gradcam import compute_gradcam_overlay  # noqa: E402
+from src.utils.io import dataset_version, write_json  # noqa: E402
+from src.utils.metrics import save_metrics  # noqa: E402
 from src.utils.reproducibility import seed_everything  # noqa: E402
+from src.utils.training import (  # noqa: E402
+    evaluate_model,
+    load_checkpoint_state,
+    plot_learning_curves,
+    resolve_device,
+    run_epoch as _shared_run_epoch,
+    set_frozen_backbone_eval,
+)
+from src.utils.tta import predict_with_tta  # noqa: E402
 
 _inference_model: nn.Module | None = None
 
 
 def build_improved_resnet50(*, pretrained: bool = False) -> nn.Module:
     """Build ResNet50 with frozen backbone and a 5-class linear head."""
-    weights = ResNet50_Weights.IMAGENET1K_V2 if pretrained else None
-    model = resnet50(weights=weights)
-    model.requires_grad_(False)
-    model.fc = nn.Linear(model.fc.in_features, len(CLASS_NAMES))
-    return model
+    return build_model("resnet50", pretrained=pretrained)
 
 
 def unfreeze_stage2(model: nn.Module) -> None:
@@ -58,16 +63,6 @@ def unfreeze_stage2(model: nn.Module) -> None:
         param.requires_grad = True
     for param in model.fc.parameters():
         param.requires_grad = True
-
-
-def _set_stage_mode(model: nn.Module, *, training: bool, stage: int) -> None:
-    """Keep frozen BatchNorm layers in eval mode during training."""
-    model.eval()
-    if not training:
-        return
-    if stage >= 2:
-        model.layer4.train()
-    model.fc.train()
 
 
 def run_epoch(
@@ -80,33 +75,16 @@ def run_epoch(
     stage: int = 1,
 ) -> tuple[float, float]:
     """Run one training or validation epoch and return (loss, accuracy)."""
-    training = optimizer is not None
-    _set_stage_mode(model, training=training, stage=stage)
-
-    total_loss = 0.0
-    correct = 0
-    samples = 0
-
-    with torch.set_grad_enabled(training):
-        for images, labels in loader:
-            images = images.to(device, non_blocking=True)
-            labels = labels.to(device, non_blocking=True)
-            if optimizer is not None:
-                optimizer.zero_grad(set_to_none=True)
-            logits = model(images)
-            loss = criterion(logits, labels)
-            if optimizer is not None:
-                loss.backward()
-                optimizer.step()
-            batch_size = labels.size(0)
-            total_loss += loss.item() * batch_size
-            correct += (logits.argmax(dim=1) == labels).sum().item()
-            samples += batch_size
-
-    return total_loss / samples, correct / samples
+    return _shared_run_epoch(
+        model,
+        loader,
+        criterion,
+        device,
+        optimizer,
+        mode_fn=lambda m: set_frozen_backbone_eval(m, unfreeze_layer4=(stage >= 2)),
+    )
 
 
-@torch.inference_mode()
 def evaluate_improved(
     model: nn.Module,
     dataset: WasteDataset,
@@ -115,29 +93,7 @@ def evaluate_improved(
     use_tta: bool = True,
 ) -> dict[str, Any]:
     """Evaluate model per-image (optionally with TTA) and measure latency/FPS."""
-    model.eval()
-    truth: list[int] = []
-    predictions: list[int] = []
-
-    start = perf_counter()
-    for index in range(len(dataset)):
-        image, label = dataset[index]
-        batch = image.unsqueeze(0).to(device)
-        if use_tta:
-            _, preds = predict_with_tta(model, batch)
-            pred = int(preds.item())
-        else:
-            pred = int(model(batch).argmax(dim=1).item())
-        predictions.append(pred)
-        truth.append(label)
-    latency_ms = 1000.0 * (perf_counter() - start) / len(dataset)
-
-    return compute_classification_metrics(
-        truth,
-        predictions,
-        class_names=CLASS_NAMES,
-        latency_ms_per_image=latency_ms,
-    )
+    return evaluate_model(model, dataset, device, use_tta=use_tta)
 
 
 def plot_two_stage_history(
@@ -146,77 +102,14 @@ def plot_two_stage_history(
     output_path: Path,
 ) -> None:
     """Plot train/val loss & accuracy curves with a Stage 1 -> Stage 2 marker."""
-    figure = Figure(figsize=(10, 3.8), layout="constrained")
-    epochs = range(1, len(history["val_accuracy"]) + 1)
-    for axis, metric in zip(figure.subplots(1, 2), ("loss", "accuracy")):
-        for split in ("train", "val"):
-            axis.plot(epochs, history[f"{split}_{metric}"], marker="o", label=split)
-        if 0 < stage1_epochs < len(history["val_accuracy"]):
-            axis.axvline(
-                stage1_epochs + 0.5,
-                color="#64748B",
-                linestyle="--",
-                linewidth=1.2,
-                label="Stage 2 unfreeze",
-            )
-        axis.set(xlabel="Epoch", ylabel=metric.capitalize())
-        axis.legend()
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    figure.savefig(output_path, dpi=300)
-
-
-def _compute_gradcam(
-    model: nn.Module,
-    tensor: Tensor,
-    rgb_resized: np.ndarray,
-    target_index: int,
-) -> np.ndarray:
-    """Compute a Grad-CAM RGB uint8 overlay on ResNet50's layer4[-1]."""
-    activations: list[Tensor] = []
-    gradients: list[Tensor] = []
-    target_layer = model.layer4[-1]
-
-    fwd = target_layer.register_forward_hook(
-        lambda _m, _i, out: activations.append(out.detach())
-    )
-    bwd = target_layer.register_full_backward_hook(
-        lambda _m, _gi, gout: gradients.append(gout[0].detach())
-    )
-    try:
-        model.zero_grad(set_to_none=True)
-        cam_tensor = tensor.detach().clone().requires_grad_(True)
-        with torch.enable_grad():
-            logits = model(cam_tensor)
-            logits[0, target_index].backward()
-    finally:
-        fwd.remove()
-        bwd.remove()
-
-    weights = gradients[0][0].mean(dim=(1, 2), keepdim=True)
-    cam = torch.relu((weights * activations[0][0]).sum(dim=0)).cpu().numpy()
-    cam_max = float(cam.max())
-    if cam_max > 0.0:
-        cam = cam / cam_max
-    cam_resized = cv2.resize(cam, IMAGE_SIZE, interpolation=cv2.INTER_LINEAR)
-
-    heatmap_rgb = cv2.cvtColor(
-        cv2.applyColorMap(np.uint8(255 * cam_resized), cv2.COLORMAP_JET),
-        cv2.COLOR_BGR2RGB,
-    )
-    overlay = cv2.addWeighted(rgb_resized, 0.55, heatmap_rgb, 0.45, 0)
-    return np.ascontiguousarray(overlay, dtype=np.uint8)
+    plot_learning_curves(history, output_path, stage_split_epoch=stage1_epochs)
 
 
 def load_model(run_dir: str | Path, device: str | torch.device = "cpu") -> nn.Module:
     """Load an improved ResNet50 checkpoint from run_dir for inference."""
     global _inference_model
     model = build_improved_resnet50(pretrained=False).to(device)
-    weights = torch.load(Path(run_dir) / "best_model.pth", map_location=device, weights_only=True)
-    if isinstance(weights, dict):
-        for key in ("model_state_dict", "state_dict"):
-            if key in weights and isinstance(weights[key], dict):
-                weights = weights[key]
-                break
+    weights = load_checkpoint_state(Path(run_dir) / "best_model.pth", device)
     model.load_state_dict(weights)
     model.eval()
     _inference_model = model
@@ -228,7 +121,7 @@ def predict_with_intermediates(
     *,
     use_tta: bool = IMPROVED_CONFIG["use_tta"],
 ) -> dict[str, Any]:
-    """Predict a single image (with TTA + Grad-CAM) matching interface-contract.md §4.2."""
+    """Predict a single image (with TTA + Grad-CAM) matching interface-contract.md 4.2."""
     model = _inference_model
     if model is None:
         raise RuntimeError("Call load_model() before predict_with_intermediates().")
@@ -254,7 +147,7 @@ def predict_with_intermediates(
 
     pred_index = int(np.argmax(probs_list))
     pred_label = CLASS_NAMES[pred_index]
-    gradcam = _compute_gradcam(model, tensor, resized, pred_index)
+    gradcam = compute_gradcam_overlay(model, tensor, resized, pred_index)
 
     return {
         "pred_label": pred_label,
@@ -351,26 +244,15 @@ def main() -> None:
     parser.add_argument("--split", choices=("val", "test"), default="test")
     args = parser.parse_args()
 
-    device_name = "cuda" if args.device == "auto" and torch.cuda.is_available() else (
-        "cpu" if args.device == "auto" else args.device
-    )
-    if device_name == "cuda" and not torch.cuda.is_available():
-        parser.error("CUDA is not available in this Python environment.")
-    device = torch.device(device_name)
+    try:
+        device = resolve_device(args.device)
+    except RuntimeError as exc:
+        parser.error(str(exc))
 
     seed_everything(SEED)
-    rows = load_splits(MANIFEST_PATH)
-    split_rows = {
-        split: [row for row in rows if row["split"] == split]
-        for split in ("train", "val", "test")
-    }
-    train_ds = WasteDataset(split_rows["train"], training=True)
-    val_ds = WasteDataset(split_rows["val"])
-    eval_ds = val_ds if args.split == "val" else WasteDataset(split_rows["test"])
-
-    pinned = device.type == "cuda"
-    train_loader = DataLoader(train_ds, batch_size=args.batch_size, shuffle=True, pin_memory=pinned)
-    val_loader = DataLoader(val_ds, batch_size=args.batch_size, pin_memory=pinned)
+    datasets = load_split_datasets(MANIFEST_PATH, splits=("train", "val", args.split))
+    train_loader = create_dataloader(datasets["train"], args.batch_size, device, shuffle=True)
+    val_loader = create_dataloader(datasets["val"], args.batch_size, device)
 
     run_dir = MODELS_DIR / args.run_name
     checkpoint_path = run_dir / "best_model.pth"
@@ -392,7 +274,11 @@ def main() -> None:
         "stage1_lr": args.stage1_lr,
         "backbone_lr": args.backbone_lr,
         "head_lr": args.head_lr,
-        "scheduler": {"name": "CosineAnnealingLR", "T_max": args.stage2_epochs, "eta_min": IMPROVED_CONFIG["eta_min"]},
+        "scheduler": {
+            "name": "CosineAnnealingLR",
+            "T_max": args.stage2_epochs,
+            "eta_min": IMPROVED_CONFIG["eta_min"],
+        },
         "label_smoothing": args.label_smoothing,
         "early_stopping": {"monitor": "val_accuracy", "patience": args.patience, "min_delta": args.min_delta},
         "augmentation": AUGMENTATION_CONFIG["names"],
@@ -422,7 +308,7 @@ def main() -> None:
     )
 
     # Stage 2: Load best Stage 1 weights, unfreeze layer4, fine-tune with CosineAnnealingLR.
-    model.load_state_dict(torch.load(checkpoint_path, map_location=device, weights_only=True))
+    model.load_state_dict(load_checkpoint_state(checkpoint_path, device))
     unfreeze_stage2(model)
     opt_s2 = torch.optim.AdamW(
         [
@@ -451,6 +337,7 @@ def main() -> None:
     plot_two_stage_history(history, args.stage1_epochs, run_dir / "learning_curves.png")
 
     best_model = load_model(run_dir, device)
+    eval_ds = datasets[args.split]
     metrics_no_tta = {
         "model_name": f"{args.run_name}_no_tta",
         "dataset_version": version,

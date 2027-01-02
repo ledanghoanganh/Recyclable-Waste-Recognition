@@ -1,19 +1,24 @@
-"""Shared PyTorch Dataset and tensor conversion helpers."""
+"""Shared PyTorch Dataset, DataLoader, and tensor conversion helpers."""
 
 from __future__ import annotations
+
+from collections.abc import Iterable
+from pathlib import Path
+from typing import Any
 
 import numpy as np
 import torch
 from PIL import Image
 from torch import Tensor
-from torch.utils.data import Dataset
+from torch.utils.data import DataLoader, Dataset
 
-from src.config import CLASS_NAMES, ROOT
+from src.config import CLASS_NAMES, MANIFEST_PATH, ROOT
 from src.preprocessing import (
     get_train_augmentation,
     preprocess_for_display,
     preprocess_image,
 )
+from src.utils.io import load_splits
 
 
 def image_tensor(normalized: np.ndarray) -> Tensor:
@@ -41,3 +46,41 @@ class WasteDataset(Dataset[tuple[Tensor, int]]):
                 sharpened = preprocess_for_display(image)["sharpened"]
                 return self.augment(Image.fromarray(sharpened)), label
             return image_tensor(preprocess_image(image)), label
+
+
+def load_split_datasets(
+    manifest_path: Path = MANIFEST_PATH,
+    *,
+    splits: Iterable[str] = ("train", "val", "test"),
+    train_split: str = "train",
+) -> dict[str, WasteDataset]:
+    """Load splits.csv and return a WasteDataset for each requested split."""
+    rows = load_splits(manifest_path)
+    requested = list(dict.fromkeys(splits))
+    grouped = {
+        split: [row for row in rows if row["split"] == split]
+        for split in requested
+    }
+    missing = [split for split, items in grouped.items() if not items]
+    if missing:
+        raise ValueError(f"splits.csv is missing rows for: {', '.join(missing)}")
+    return {
+        split: WasteDataset(items, training=(split == train_split))
+        for split, items in grouped.items()
+    }
+
+
+def create_dataloader(
+    dataset: Dataset[Any],
+    batch_size: int,
+    device: torch.device,
+    *,
+    shuffle: bool = False,
+) -> DataLoader:
+    """Create a DataLoader with CUDA pin_memory configured automatically."""
+    return DataLoader(
+        dataset,
+        batch_size=batch_size,
+        shuffle=shuffle,
+        pin_memory=(device.type == "cuda"),
+    )

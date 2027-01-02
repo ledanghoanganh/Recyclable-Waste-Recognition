@@ -11,12 +11,14 @@ from typing import Any
 
 import numpy as np
 import torch
-from matplotlib.figure import Figure
 from PIL import Image
 from torch import Tensor, nn
 from torch.utils.data import DataLoader
 from torchvision.models import (
-    MobileNet_V2_Weights, MobileNetV2, ResNet, ResNet50_Weights, mobilenet_v2, resnet50,
+    MobileNet_V2_Weights,
+    ResNet50_Weights,
+    mobilenet_v2,
+    resnet50,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -36,10 +38,23 @@ from src.config import (  # noqa: E402
     TRAIN_CONFIG,
 )
 from src.preprocessing import preprocess_for_display  # noqa: E402
-from src.utils.data import WasteDataset, image_tensor  # noqa: E402
-from src.utils.io import dataset_version, load_splits, read_json, write_json  # noqa: E402
-from src.utils.metrics import compute_classification_metrics, save_metrics  # noqa: E402
+from src.utils.data import (  # noqa: E402
+    WasteDataset,
+    create_dataloader,
+    image_tensor,
+    load_split_datasets,
+)
+from src.utils.io import dataset_version, read_json, write_json  # noqa: E402
+from src.utils.metrics import save_metrics  # noqa: E402
 from src.utils.reproducibility import seed_everything  # noqa: E402
+from src.utils.training import (  # noqa: E402
+    evaluate_model,
+    load_checkpoint_state,
+    plot_learning_curves,
+    resolve_device,
+    run_epoch as _shared_run_epoch,
+    set_frozen_backbone_eval,
+)
 
 MANIFEST = MANIFEST_PATH
 MOBILE_WEIGHTS = MobileNet_V2_Weights.IMAGENET1K_V2
@@ -98,63 +113,23 @@ def run_epoch(
     optimizer: torch.optim.Optimizer | None = None,
 ) -> tuple[float, float]:
     """Tính loss và accuracy trong một epoch, cập nhật model khi train."""
-    training = optimizer is not None
-    model.train(training)
-    # Tắt cập nhật thống kê BatchNorm của backbone khi chỉ học lớp phân loại.
-    if training and isinstance(model, MobileNetV2):
-        model.features.eval()
-    if training and isinstance(model, ResNet):
-        model.eval()
-        model.fc.train()
-    total_loss = 0.0
-    correct = 0
-    samples = 0
-
-    with torch.set_grad_enabled(training):
-        for images, labels in loader:
-            images = images.to(device, non_blocking=True)
-            labels = labels.to(device, non_blocking=True)
-            if optimizer is not None:
-                optimizer.zero_grad(set_to_none=True)
-            logits = model(images)
-            loss = criterion(logits, labels)
-            if optimizer is not None:
-                loss.backward()
-                optimizer.step()
-            batch_size = labels.size(0)
-            total_loss += loss.item() * batch_size
-            correct += (logits.argmax(dim=1) == labels).sum().item()
-            samples += batch_size
-
-    return total_loss / samples, correct / samples
-
-
-@torch.inference_mode()
-def evaluate(model: nn.Module, dataset: WasteDataset, device: torch.device) -> dict[str, Any]:
-    """Đánh giá từng ảnh và tính latency gồm đọc ảnh, tiền xử lý và dự đoán."""
-    model.eval()
-    truth: list[int] = []
-    predictions: list[int] = []
-    start = perf_counter()
-    for index in range(len(dataset)):
-        image, label = dataset[index]
-        predictions.append(model(image.unsqueeze(0).to(device)).argmax(dim=1).item())
-        truth.append(label)
-    latency = 1000 * (perf_counter() - start) / len(dataset)
-    return compute_classification_metrics(
-        truth, predictions, class_names=CLASS_NAMES, latency_ms_per_image=latency,
+    return _shared_run_epoch(
+        model,
+        loader,
+        criterion,
+        device,
+        optimizer,
+        mode_fn=set_frozen_backbone_eval,
     )
 
 
+def evaluate(model: nn.Module, dataset: WasteDataset, device: torch.device) -> dict[str, Any]:
+    """Đánh giá từng ảnh và tính latency gồm đọc ảnh, tiền xử lý và dự đoán."""
+    return evaluate_model(model, dataset, device, use_tta=False)
+
+
 def plot_history(history: dict[str, list[float]], output_path: Path) -> None:
-    figure = Figure(figsize=(9, 3.5), layout="constrained")
-    for axis, metric in zip(figure.subplots(1, 2), ("loss", "accuracy")):
-        for split in ("train", "val"):
-            values = history[f"{split}_{metric}"]
-            axis.plot(range(1, len(values) + 1), values, marker="o", label=split)
-        axis.set(xlabel="Epoch", ylabel=metric.capitalize())
-        axis.legend()
-    figure.savefig(output_path, dpi=300)
+    plot_learning_curves(history, output_path)
 
 
 _inference_model: nn.Module | None = None
@@ -166,7 +141,7 @@ def load_model(run_dir: str | Path, device: str | torch.device = "cpu") -> nn.Mo
     config_path = Path(run_dir) / "config.json"
     config = read_json(config_path) if config_path.exists() else {}
     model = build_model(config.get("backbone", "custom_cnn")).to(device)
-    weights = torch.load(Path(run_dir) / "best_model.pth", map_location=device, weights_only=True)
+    weights = load_checkpoint_state(Path(run_dir) / "best_model.pth", device)
     model.load_state_dict(weights)
     model.eval()
     _inference_model = model
@@ -219,30 +194,22 @@ def main() -> None:
         parser.error("epochs, batch size and learning rate must be positive")
     if args.patience < 1 or not 0 < args.min_delta <= 1:
         parser.error("patience must be positive and min-delta must be in (0, 1]")
-    device_name = args.device
-    if device_name == "auto":
-        device_name = "cuda" if torch.cuda.is_available() else "cpu"
-    if device_name == "cuda" and not torch.cuda.is_available():
-        parser.error("CUDA is not available in this Python environment. Install a CUDA build of PyTorch.")
-    device = torch.device(device_name)
+    try:
+        device = resolve_device(args.device)
+    except RuntimeError as exc:
+        parser.error(str(exc))
     if device.type == "cuda":
         print(f"CUDA GPU: {torch.cuda.get_device_name(device)}", flush=True)
     else:
         print("Device: CPU", flush=True)
 
     seed_everything(SEED)
-    rows = load_splits(MANIFEST)
-    split_rows = {
-        split: [row for row in rows if row["split"] == split]
-        for split in {"train", "val", args.split}
-    }
-    if not all(split_rows.values()):
-        parser.error("splits.csv is missing rows for training, validation or the selected evaluation split")
-    train = WasteDataset(split_rows["train"], training=True)
-    val = WasteDataset(split_rows["val"])
-    pinned = device.type == "cuda"
-    train_loader = DataLoader(train, batch_size=args.batch_size, shuffle=True, pin_memory=pinned)
-    val_loader = DataLoader(val, batch_size=args.batch_size, pin_memory=pinned)
+    try:
+        datasets = load_split_datasets(MANIFEST, splits=("train", "val", args.split))
+    except ValueError as exc:
+        parser.error(str(exc))
+    train_loader = create_dataloader(datasets["train"], args.batch_size, device, shuffle=True)
+    val_loader = create_dataloader(datasets["val"], args.batch_size, device)
 
     run_dir = MODELS_DIR / args.model
     weights = TRANSFER_WEIGHTS.get(args.model)
@@ -329,12 +296,11 @@ def main() -> None:
 
     print(f"Training time: {config['training_seconds']:.1f}s | best epoch: {best_epoch}", flush=True)
     best_model = load_model(run_dir, device)
-    evaluation = val if args.split == "val" else WasteDataset(split_rows["test"])
     metrics = {
         "model_name": args.model,
         "dataset_version": config["dataset_version"],
         "split": args.split,
-        **evaluate(best_model, evaluation, device),
+        **evaluate(best_model, datasets[args.split], device),
     }
     write_json(run_dir / "metrics.json", metrics)
     save_metrics(metrics, TABLES_DIR)
